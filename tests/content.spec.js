@@ -120,8 +120,13 @@ test('without newer AbortSignal helpers, a recorded soundtrack pauses, resumes a
   await page.getByRole('button',{name:'RESUME',exact:true}).click();
   await expect.poll(()=>page.evaluate(()=>window.recordedStarts.length)).toBeGreaterThan(count);
   expect(await page.evaluate(()=>window.recordedStarts.at(-1).offset)).toBeGreaterThan(.1);
-  await page.locator('#pause').click();await page.getByRole('button',{name:'RESTART LEVEL',exact:true}).click();
-  await expect.poll(()=>page.evaluate(()=>window.recordedStarts.at(-1).offset)).toBeLessThan(.1);
+  await page.locator('#pause').click();
+  const restartAt=await page.evaluate(()=>window.recordedStarts.length);
+  await page.getByRole('button',{name:'RESTART LEVEL',exact:true}).click();
+  // the restart's own start: once the run is going, the music follows the run, and a slow frame
+  // rate (headless chromium) can start it again at the run's time a moment later (#176)
+  await expect.poll(()=>page.evaluate(()=>window.recordedStarts.length)).toBeGreaterThan(restartAt);
+  expect(await page.evaluate(i=>window.recordedStarts[i].offset,restartAt)).toBeLessThan(.1);
 });
 
 for (const index of [0,8]) test(`full course through actual keyboard input: ${COURSES[index].name}`,async({page})=>{

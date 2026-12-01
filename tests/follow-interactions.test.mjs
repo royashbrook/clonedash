@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
-import { mkdtemp, rm } from 'node:fs/promises';
+import { mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { createState, object, step, validateLevel } from '../src/engine.ts';
@@ -64,8 +64,9 @@ test('a saved follow trail keeps its fields; the previous production reader reje
   const dir = await mkdtemp(join(tmpdir(), 'clonedash-before-follow-'));
   try {
     const ref = 'aa7360461d3267a6f711d9418120b4cfcb29145c';
-    const archive = execFileSync('git', ['archive', ref, 'src']);
-    execFileSync('tar', ['-xf', '-', '-C', dir], { input: archive });
+    // from a file, never a pipe: tar can exit at the archive's end before reading all its input (#176)
+    await writeFile(join(dir, 'src.tar'), execFileSync('git', ['archive', '--format=tar', ref, 'src']));
+    execFileSync('tar', ['-xf', join(dir, 'src.tar'), '-C', dir]);
     const old = await import(join(dir, 'src/transfer.ts'));
     const control = trail(l.objects.filter(o => o.type !== 'follow-trigger'));
     assert.equal(await old.encodeLevel(control), await encodeLevel(control));

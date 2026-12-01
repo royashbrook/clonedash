@@ -1,7 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
-import { mkdtemp, rm } from "node:fs/promises";
+import { mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { decodeSkin, encodeSkin, skinLink } from "../src/skin.ts";
@@ -9,7 +9,9 @@ import { decodeSkin, encodeSkin, skinLink } from "../src/skin.ts";
 test("100px skins keep every pixel; old codes stay byte-identical and old readers refuse a bigger skin", async (t) => {
   const dir = await mkdtemp(join(tmpdir(), "cube-small-skins-"));
   t.after(() => rm(dir, { recursive: true, force: true }));
-  execFileSync("tar", ["-xf", "-", "-C", dir], { input: execFileSync("git", ["archive", "153f4a923e29a2e20e769a0ee1336be33329983e", "src"]) });
+  // from a file, never a pipe: tar can exit at the archive's end before reading all its input (#176)
+  await writeFile(join(dir, "src.tar"), execFileSync("git", ["archive", "--format=tar", "153f4a923e29a2e20e769a0ee1336be33329983e", "src"]));
+  execFileSync("tar", ["-xf", join(dir, "src.tar"), "-C", dir]);
   const old = await import(join(dir, "src", "skin.ts"));
   for (const [w, h] of [[32, 32], [33, 4], [4, 100], [100, 4], [100, 100]]) {
     const skin = {
