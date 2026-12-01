@@ -1003,6 +1003,9 @@ function contact(
     s.fx.pads = pads;
   }
 }
+// a level's background or ground colour (#172): absent, or #rrggbb in lowercase only, so one
+// colour has one spelling and a level reads back byte for byte
+const levelColour = (v: unknown) => v === undefined || (typeof v === "string" && /^#[\da-f]{6}$/.test(v));
 export function validateLevel(input: unknown): Level {
   // The assertion only gives names to the shape; every persisted field is checked below.
   const raw = input as Level;
@@ -1022,6 +1025,8 @@ export function validateLevel(input: unknown): Level {
     (raw.startMode !== undefined && !GAME_MODES.includes(raw.startMode)) ||
     (raw.startSpeed !== undefined && !Object.values(SPEEDS).includes(raw.startSpeed)) ||
     (raw.offMap !== undefined && raw.offMap !== true) ||
+    !levelColour(raw.backgroundColor) ||
+    !levelColour(raw.groundColor) ||
     !Number.isInteger(height) ||
     height < 7 ||
     height > MAX_HEIGHT ||

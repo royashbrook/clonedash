@@ -17,7 +17,12 @@ const PREFIX = "cdl1.",
   PREFIX2 = "cdl2.",
   PREFIX3 = "cdl3.",
   PREFIX4 = "cdl4."; // Older readers must not discard starting settings or off-map pieces.
+// A level with its own background or ground colour (#172) is cdl6, whatever else it uses. An older
+// reader whitelists level fields, so a colour inside cdl1 to cdl5 would be dropped without a word;
+// it refuses cdl6 instead. A level without colours keeps the code it always had.
+const PREFIX6 = "cdl6.";
 const hasSetup = (value: object) => "startMode" in value || "startSpeed" in value || "offMap" in value;
+const hasColours = (value: object) => "backgroundColor" in value || "groundColor" in value;
 const DECODE_MS = 5000;
 
 // A level, never a save. Whitelist fields even when a valid level carries extras. A whole save
@@ -43,6 +48,9 @@ export function portableLevel(input: unknown): Level {
     ...(level.arrangement ? { arrangement: level.arrangement } : level.loop ? { loop: level.loop } : { song: level.song ?? 9 }),
     ...(level.note === undefined ? {} : { note: level.note }),
     ...(level.color === undefined ? {} : { color: level.color }),
+    // cdl6 only (#172), see PREFIX6
+    ...(level.backgroundColor === undefined ? {} : { backgroundColor: level.backgroundColor }),
+    ...(level.groundColor === undefined ? {} : { groundColor: level.groundColor }),
     objects: level.objects.map(
       ({ type, x, y, rotation, flipX, flipY, layer, scale, scaleX, scaleY, color, bounce, flipsGravity, boost, dash, noTouch, hidden, wallPass, roofPass, edges, group, target, leader, axis, moveX, moveY, duration, touch, multi }) => ({
         type,
@@ -211,7 +219,7 @@ export async function encodeLevel(input: Level): Promise<string> {
     }
   }
   const legacy = (level.loop ? PREFIX3 : level.objects.some(usesNew) ? PREFIX2 : PREFIX);
-  return (level.arrangement ? "cdl5." : hasSetup(level) ? PREFIX4 : legacy) + flag + base64(payload);
+  return (hasColours(level) ? PREFIX6 : level.arrangement ? "cdl5." : hasSetup(level) ? PREFIX4 : legacy) + flag + base64(payload);
 }
 
 export async function decodeLevel(text: string): Promise<Level> {
@@ -226,9 +234,9 @@ export async function decodeLevel(text: string): Promise<Level> {
   }
   const second = code.startsWith(PREFIX2),
     third = code.startsWith(PREFIX3), fourth = code.startsWith(PREFIX4);
-  const fifth = code.startsWith("cdl5.");
-  if (!code.startsWith(PREFIX) && !second && !third && !fourth && !fifth)
-    throw Error("Use a Cube Dash level code or link (cdl1 through cdl5).");
+  const fifth = code.startsWith("cdl5."), sixth = code.startsWith(PREFIX6);
+  if (!code.startsWith(PREFIX) && !second && !third && !fourth && !fifth && !sixth)
+    throw Error("Use a Cube Dash level code or link (cdl1 through cdl6).");
   const flag = code[PREFIX.length],
     encoded = code.slice(PREFIX.length + 1);
   if (!/[01]/.test(flag ?? "") || !/^[\w-]+$/.test(encoded))
@@ -252,7 +260,11 @@ export async function decodeLevel(text: string): Promise<Level> {
   const raw = JSON.parse(new TextDecoder("utf-8", { fatal: true }).decode(decoded));
   // a loop is checked on the raw data, before the whitelist could drop it: cdl1 and cdl2 never
   // carry one (null or malformed included), and cdl3 always does
-  if (!raw || typeof raw !== "object" || ("arrangement" in raw) !== fifth) throw Error("Invalid level code.");
+  if (!raw || typeof raw !== "object") throw Error("Invalid level code.");
+  // colours are checked on the raw data too: cdl6 always carries one, nothing older ever does
+  if (hasColours(raw) !== sixth) throw Error("Invalid level code.");
+  if (sixth) return portableLevel(raw);
+  if (("arrangement" in raw) !== fifth) throw Error("Invalid level code.");
   if (fifth) return portableLevel(raw);
   if (hasSetup(raw) !== fourth) throw Error("Invalid level code.");
   if (!fourth && (raw !== null && typeof raw === "object" && "loop" in raw) !== third) throw Error("Invalid level code.");
