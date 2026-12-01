@@ -1126,6 +1126,19 @@
     draft = { ...draft, objects: [...draft.objects] };
     if (testing) run = new Run(draft); // an edit mid-run starts the run over on the new trail
   }
+  // a level's background or ground colour (#172). The original colour, or a reset, removes the
+  // field, so the level keeps the bytes and the code it had before.
+  const LEVEL_COLOURS = [
+    ["backgroundColor", "BACKGROUND", "#101825"],
+    ["groundColor", "GROUND", "#0a111c"],
+  ] as const;
+  function setLevelColour(key: "backgroundColor" | "groundColor", value: string, original: string) {
+    const next = { ...draft }, colour = value.toLowerCase();
+    delete next[key];
+    if (colour !== original) next[key] = colour;
+    draft = next;
+    saveDraft();
+  }
   // another level in the editor: the strokes history was for the old one
   function forget() {
     endStroke();
@@ -2626,6 +2639,13 @@
             const { startSpeed, ...rest } = draft, speed = Number(e.currentTarget.value);
             draft = speed === 1 ? rest : { ...rest, startSpeed: speed }; saveDraft();
           }}>{#each Object.values(SPEEDS) as speed}<option value={speed}>{speed}×</option>{/each}</select></label>
+          {#each LEVEL_COLOURS as [key, name, original] (key)}<div class="level-colour">
+            <label>{name}<input id={key === "groundColor" ? "ground-colour" : "background-colour"} type="color"
+              value={draft[key] ?? original}
+              onchange={(e) => setLevelColour(key, e.currentTarget.value, original)} /></label>
+            <button aria-label={`RESET ${name}`} disabled={draft[key] === undefined}
+              onclick={() => setLevelColour(key, original, original)}>RESET</button>
+          </div>{/each}
           <label><input type="checkbox" checked={!!draft.offMap} onchange={(e) => {
             const input = e.currentTarget, { offMap, ...rest } = draft;
             if (input.checked) draft = { ...rest, offMap: true };

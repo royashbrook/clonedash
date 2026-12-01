@@ -8,6 +8,7 @@ const dir = await mkdtemp(join(tmpdir(), "clonedash-mutants-"));
 try {
   await cp("src", join(dir, "src"), { recursive: true });
   await cp("scripts/version.mjs", join(dir, "scripts", "version.mjs"));
+  await cp("scripts/content.mjs", join(dir, "scripts", "content.mjs"));
   // Keep relative imports valid, and run git reads from the real repository below.
   for (const testFile of [
     "migration.test.mjs",
@@ -46,6 +47,7 @@ try {
     "loop-song.test.mjs",
     "song-arranger.test.mjs",
     "start-settings.test.mjs",
+    "level-colours.test.mjs",
   ]) {
     const testSource = (await readFile(join("tests", testFile), "utf8"))
       .replaceAll("../src/", "./src/")
@@ -334,6 +336,13 @@ try {
     ["transfer.ts", ": level.objects.some(usesNew) ? PREFIX2 : PREFIX)", ": PREFIX)", "rule 6", "width-height-touch-multi.test.mjs"],
     ["transfer.ts", "if (level.objects.some(usesNew) !== second)", "if (false)", "rule 6", "width-height-touch-multi.test.mjs"],
     ["gesture.ts", "scaleY: axis(p.ky0)", "scaleY: axis(p.kx0)", "one factor", "gesture.test.mjs"],
+    // level colours (#172, docs/level-colours.md)
+    ["transfer.ts", "(hasColours(level) ? PREFIX6 : level.arrangement", "(level.arrangement", "travels as cdl6", "level-colours.test.mjs"],
+    ["transfer.ts", "if (hasColours(raw) !== sixth) throw Error(\"Invalid level code.\");", "", "each prefix means one thing", "level-colours.test.mjs"],
+    ["transfer.ts", "...(level.groundColor === undefined ? {} : { groundColor: level.groundColor }),", "", "travels as cdl6", "level-colours.test.mjs"],
+    ["engine.ts", "/^#[\\da-f]{6}$/.test(v)", "/^#[\\da-f]{6}$/i.test(v)", "refused whole", "level-colours.test.mjs"],
+    ["render.ts", "groundFill = level.groundColor ?? \"#0a111c\"", "groundFill = \"#0a111c\"", "a set background is a plain fill", "level-colours.test.mjs"],
+    ["render.ts", "ctx.strokeStyle = light ? \"#00000012\" : \"#ffffff09\";", "ctx.strokeStyle = \"#ffffff09\";", "a set background is a plain fill", "level-colours.test.mjs"],
     // Release identity guards: each rejection must fail against its broken control.
     [
       "scripts/version.mjs",

@@ -35,6 +35,9 @@ function over(base: string, t: Float64Array | null) {
   const at = (k: number) => parseInt(base.slice(1 + k * 2, 3 + k * 2), 16);
   return `#${hex(at(0) + (t[0] - at(0)) * t[3])}${hex(at(1) + (t[1] - at(1)) * t[3])}${hex(at(2) + (t[2] - at(2)) * t[3])}`;
 }
+// how light a #rrggbb colour looks, 0 to 1
+const brightness = (c: string) =>
+  (parseInt(c.slice(1, 3), 16) * 0.299 + parseInt(c.slice(3, 5), 16) * 0.587 + parseInt(c.slice(5, 7), 16) * 0.114) / 255;
 export const COIN = "#ffd166";
 // a booster is drawn in the colour of the ring it matches (#106)
 export const PAD_LOOK: Record<string, string> = {
@@ -141,14 +144,23 @@ export function render(
     Y = (y: number) => floor - (y - cameraY) * unit,
     ground = Y(0);
   const color = level.color || "#9aff6b";
-  const bg = ctx.createLinearGradient(0, 0, w, h);
-  bg.addColorStop(0, "#101825");
-  bg.addColorStop(1, "#172c3d");
-  ctx.fillStyle = bg;
+  // a level's own background (#172) is a plain fill; on a light one the faint lines and the
+  // editor's numbers turn dark so they still show. Unset draws exactly as before.
+  const back = level.backgroundColor,
+    light = !!back && brightness(back) > 0.55,
+    ink = light ? "#3c4a5a" : "#b6c5d8",
+    groundFill = level.groundColor ?? "#0a111c";
+  if (back) ctx.fillStyle = back;
+  else {
+    const bg = ctx.createLinearGradient(0, 0, w, h);
+    bg.addColorStop(0, "#101825");
+    bg.addColorStop(1, "#172c3d");
+    ctx.fillStyle = bg;
+  }
   ctx.fillRect(0, 0, w, h);
   ctx.lineWidth = 1;
   // Geometric parallax is deliberately subtle: the next obstacle stays the focal point.
-  ctx.strokeStyle = "#ffffff09";
+  ctx.strokeStyle = light ? "#00000012" : "#ffffff09";
   for (let x = -((camera * unit * 0.25) % (unit * 2)); x < w; x += unit * 2) {
     ctx.beginPath();
     ctx.moveTo(x, 0);
@@ -177,7 +189,7 @@ export function render(
       ctx.restore();
     }
   } else {
-    ctx.strokeStyle = "#ffffff25";
+    ctx.strokeStyle = light ? "#00000030" : "#ffffff25";
     ctx.lineWidth = 1;
     for (let x = Math.floor(camera); X(x) < w; x++) {
       ctx.beginPath();
@@ -185,7 +197,7 @@ export function render(
       ctx.lineTo(X(x), floor);
       ctx.stroke();
       if (x % 5 === 0) {
-        ctx.fillStyle = "#b6c5d8";
+        ctx.fillStyle = ink;
         ctx.font = "12px monospace";
         ctx.fillText(String(x), X(x) + 3, floor + 14);
       }
@@ -195,14 +207,14 @@ export function render(
       ctx.moveTo(0, Y(y));
       ctx.lineTo(w, Y(y));
       ctx.stroke();
-      ctx.fillStyle = "#b6c5d8";
+      ctx.fillStyle = ink;
       ctx.font = "12px monospace";
       ctx.fillText(String(y), 4, Y(y) - 3);
     }
     ctx.fillStyle = "#9aff6b12";
     ctx.fillRect(X(0), Y(height), 3 * unit, height * unit);
   }
-  ctx.fillStyle = "#0a111c";
+  ctx.fillStyle = groundFill;
   // In the off-map editor the construction grid continues below the actual floor.
   const openGrid = editing && level.offMap;
   if (!openGrid) ctx.fillRect(0, ground, w, Math.max(0, h - ground));
@@ -225,7 +237,7 @@ export function render(
   ctx.fillRect(0, ground, w, 2);
   const ceiling = Y(height);
   if (editing && level.offMap) {
-    ctx.strokeStyle = "#b6c5d8";
+    ctx.strokeStyle = ink;
     ctx.lineWidth = 2;
     ctx.strokeRect(X(0), ceiling, level.length * unit, height * unit);
   }
@@ -234,7 +246,7 @@ export function render(
     ctx.fillRect(0, 0, w, Math.min(h, ceiling));
   }
   if ((hasGravity || showCeiling) && ceiling > 0 && ceiling - 12 < h) {
-    ctx.fillStyle = "#0a111c";
+    ctx.fillStyle = groundFill; // the ceiling band is the ground's own colour
     ctx.fillRect(0, ceiling - 12, w, 12);
     ctx.fillStyle = hasGravity ? color : "#afc2d4";
     ctx.fillRect(0, ceiling - 2, w, 2);

@@ -122,6 +122,10 @@ export interface Level {
   arrangement?: import("./arrangement.ts").Arrangement;
   note?: string;
   color?: string;
+  // #172, drawing only, #rrggbb lowercase; absent means the original look, so old levels keep
+  // their bytes. A level with either shares as cdl6 (src/transfer.ts).
+  backgroundColor?: string;
+  groundColor?: string;
 }
 export interface GameState {
   x: number;

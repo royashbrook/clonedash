@@ -60,6 +60,13 @@ coins, group ids and triggers (#101, docs/coins-and-triggers.md) are new optiona
 same `cdl1.` envelope; a code made before them decodes exactly as it did, and a level without them encodes to a code an
 older copy reads the same.
 
+the prefix says what an older reader must refuse rather than silently play differently: `cdl2`
+wide pieces and touch triggers (#117), `cdl3` a level's own loop (#121), `cdl4` starting settings
+and off-map pieces (docs/start-settings.md), `cdl5` a level's own song (docs/loops.md), `cdl6` a
+level's own background or ground colour (`backgroundColor`, `groundColor`, docs/level-colours.md).
+the highest one a level uses wins, and decoding refuses a field under a prefix lower than its own.
+a level that uses none of them is still `cdl1`.
+
 QR codes use medium error correction and at most version 15 for phone readability. larger
 payloads keep the complete code/file alternatives. native sharing uses a self-contained link
 up to 4096 characters, otherwise a text file if the platform supports it. clipboard and native

@@ -879,6 +879,17 @@ body[data-mode="editor"] #world {
 .level-settings input {
   width: 90px;
 }
+.level-colour {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+.level-colour label {
+  flex: 1;
+}
+.level-settings input[type="color"] {
+  padding: 4px;
+}
 #pan-y {
   width: 100px;
 }
