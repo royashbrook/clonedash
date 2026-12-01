@@ -332,13 +332,18 @@ test("installed legacy build updates to Svelte without replacing saved work; off
   const scratch = await mkdtemp(join(tmpdir(), "clonedash-upgrade-"));
   let server, context;
   try {
-    const archive = execFileSync("git", [
-      "archive",
-      baseline,
-      "public",
-      "scripts/build.mjs",
-    ]);
-    execFileSync("tar", ["-x", "-C", scratch], { input: archive });
+    // from a file, never a pipe: tar can exit at the archive's end before reading all its input (#176)
+    await writeFile(
+      join(scratch, "baseline.tar"),
+      execFileSync("git", [
+        "archive",
+        "--format=tar",
+        baseline,
+        "public",
+        "scripts/build.mjs",
+      ]),
+    );
+    execFileSync("tar", ["-xf", join(scratch, "baseline.tar"), "-C", scratch]);
     execFileSync(process.execPath, ["scripts/build.mjs"], { cwd: scratch });
     server = await origin(join(scratch, "dist"));
     context = await browser.newContext({
