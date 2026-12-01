@@ -198,6 +198,9 @@ test('a Remix trail through actual keyboard input: Ring Road',async({page})=>{
   await expect(page.locator('#attempt')).toHaveText('TRY 1');
 });
 
+test.describe(()=>{
+// page.route never sees the service worker's own fetches, so with a worker the aborted downloads would load
+test.use({serviceWorkers:'block'});
 test('a recording download failure uses an original without freezing gameplay',async({page})=>{
   await page.route('**/music/*.mp3',route=>route.abort());
   await page.addInitScript(()=>{
@@ -215,6 +218,7 @@ test('a recording download failure uses an original without freezing gameplay',a
   await expect.poll(()=>page.evaluate(()=>window.loopDurations.at(-1))).toBeCloseTo(25.6,1);
   await page.getByRole('button',{name:'Play Pulseway',exact:true}).click();
   await expect.poll(()=>page.locator('#run-progress').evaluate(e=>e.value)).toBeGreaterThan(0);
+});
 });
 
 // the maker's mark reads like the royashbrook.com footer: "made with ♥ by roy + ai · sponsor me",
