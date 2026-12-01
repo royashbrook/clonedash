@@ -11,6 +11,7 @@
     MAX_SIDE,
     MAX_COLOURS,
     addSkin,
+    alphaOf,
     cellAt,
     deleteSkin,
     dropsPixels,
@@ -27,6 +28,7 @@
     skinName,
     toCells,
     wearSkin,
+    withOpacity,
     type Skin,
     type SkinStore,
   } from "./skin.ts";
@@ -103,7 +105,8 @@
     height = $state(8),
     cells = $state.raw<string[]>([]),
     tool = $state<"pencil" | "eraser" | "fill">("pencil"),
-    colour = $state(COLOURS[0][0]),
+    colour = $state(COLOURS[0][0]), // what the pencil and fill draw: #rrggbb, #rrggbbaa or "" for empty
+    opacity = $state(100), // the opacity bar, in percent; it never touches the eraser or empty
     dirty = $state(false);
   let message = $state(""),
     failed = $state(false);
@@ -136,9 +139,18 @@
     }
   });
   const used = $derived(new Set(cells.filter(Boolean)));
-  // colours from the + picker: any this skin uses that is not a swatch, and the one being drawn with
+  // the opacity bar's steps: faint (10%) to solid (100%)
+  const STEPS = [10, 20, 30, 40, 50, 60, 70, 80, 90, 100];
+  const stepOf = (c: string) => Math.max(10, Math.round(alphaOf(c) / 25.5) * 10);
+  // colours from the + picker: any this skin uses that no swatch and bar step makes, and the one
+  // being drawn with, so every colour in the skin can be picked again exactly
   const FIXED = new Set(COLOURS.map(([hex]) => hex));
-  const customs = $derived([...new Set([...cells, colour].filter((c) => c && !FIXED.has(c)))]);
+  const STEPPED = new Set(COLOURS.flatMap(([hex]) => STEPS.map((p) => withOpacity(hex, p))));
+  const customs = $derived([...new Set([...cells, colour].filter((c) => c && !STEPPED.has(c)))]);
+  function pick(c: string) {
+    colour = c;
+    if (tool === "eraser") tool = "pencil";
+  }
 
   function say(text: string, bad = false) {
     message = text;
@@ -367,9 +379,14 @@
     ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
     for (let y = 0; y < rows; y++)
       for (let x = 0; x < cols; x++) {
-        const sx = x + (origin?.[0] ?? 0), sy = y + (origin?.[1] ?? 0);
-        ctx.fillStyle = cells[sy * width + sx] || ((sx + sy) % 2 ? "#26364a" : "#1b2939");
+        const sx = x + (origin?.[0] ?? 0), sy = y + (origin?.[1] ?? 0), c = cells[sy * width + sx];
+        // the checker under every cell shows through a see-through colour
+        ctx.fillStyle = (sx + sy) % 2 ? "#26364a" : "#1b2939";
         ctx.fillRect(x * cell, y * cell, cell, cell);
+        if (c) {
+          ctx.fillStyle = c;
+          ctx.fillRect(x * cell, y * cell, cell, cell);
+        }
       }
     if (cell >= 8) {
       ctx.strokeStyle = "#ffffff22";
@@ -588,33 +605,29 @@
             >{/each}<button id="clear-skin" onclick={clear}>CLEAR</button>
         </div>
         <div class="palette" role="group" aria-label="Colours">
+          <!-- a swatch shows the colour it draws: the fixed ones at the bar's opacity, a custom one
+            as it is in the skin -->
           {#each COLOURS as [hex, label]}<button
-              class="swatch"
+              class="swatch paint"
               aria-label={label}
-              aria-pressed={colour === hex && tool !== "eraser"}
-              style:background={hex}
-              onclick={() => {
-                colour = hex;
-                if (tool === "eraser") tool = "pencil";
-              }}
+              aria-pressed={colour === withOpacity(hex, opacity) && tool !== "eraser"}
+              style:--paint={withOpacity(hex, opacity)}
+              onclick={() => pick(withOpacity(hex, opacity))}
             ></button>{/each}{#each customs as hex (hex)}<button
-              class="swatch"
+              class="swatch paint"
               aria-label={`CUSTOM ${hex.toUpperCase()}`}
               aria-pressed={colour === hex && tool !== "eraser"}
-              style:background={hex}
+              style:--paint={hex}
               onclick={() => {
-                colour = hex;
-                if (tool === "eraser") tool = "pencil";
+                opacity = stepOf(hex);
+                pick(hex);
               }}
             ></button>{/each}<label class="swatch add" aria-label="ANY COLOUR"
             >＋<input
               id="custom-colour"
               type="color"
-              value={colour && !FIXED.has(colour) ? colour : (customs.at(-1) ?? "#ffffff")}
-              oninput={(e) => {
-                colour = e.currentTarget.value.toLowerCase();
-                if (tool === "eraser") tool = "pencil";
-              }}
+              value={(colour && !FIXED.has(colour.slice(0, 7)) ? colour : (customs.at(-1) ?? "#ffffff")).slice(0, 7)}
+              oninput={(e) => pick(withOpacity(e.currentTarget.value.toLowerCase(), opacity))}
             /></label
           ><button
             class="swatch empty"
@@ -623,6 +636,24 @@
             onclick={() => (colour = "")}
           ></button>
         </div>
+        <!-- how see-through the colour is; the eraser and empty have nothing to fade -->
+        <label class="opacity-row"
+          ><span class="size-label">FAINT</span><input
+            id="skin-opacity"
+            type="range"
+            min={STEPS[0]}
+            max={100}
+            step={10}
+            value={opacity}
+            aria-label="How solid your colour is"
+            aria-valuetext={`${opacity}% solid`}
+            disabled={tool === "eraser" || !colour}
+            oninput={(e) => {
+              opacity = e.currentTarget.valueAsNumber;
+              if (colour) colour = withOpacity(colour.slice(0, 7), opacity);
+            }}
+          /><span class="size-label">SOLID</span><output>{opacity}%</output></label
+        >
         <div class="size-row">
           <span class="stepper"
             ><span class="size-label">WIDE</span>
@@ -804,6 +835,34 @@
     box-shadow:
       inset 0 0 0 3px var(--surface),
       0 0 0 3px var(--accent);
+  }
+  /* the colour over a checker, so a see-through colour shows what is behind it */
+  .swatch.paint {
+    background:
+      linear-gradient(var(--paint), var(--paint)),
+      repeating-conic-gradient(#26364a 0 25%, #1b2939 0 50%) 0 0 / 14px 14px;
+  }
+  .opacity-row {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+  }
+  .opacity-row input {
+    flex: 1;
+    /* no intrinsic width, so the bar never pushes a 320px screen sideways */
+    width: 0;
+    min-width: 0;
+    min-height: 44px;
+    accent-color: var(--accent);
+  }
+  .opacity-row input:disabled {
+    opacity: 0.4;
+  }
+  .opacity-row output {
+    min-width: 3.5em;
+    text-align: right;
+    font: 800 14px var(--font-mono);
+    color: var(--ink);
   }
   .swatch.add {
     position: relative;
