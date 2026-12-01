@@ -16,7 +16,16 @@ const MAX_ID = 1_000_000_000;
 const PREFIX = "cds1.";
 // a pixel is one character: 0 is empty, 1 is palette[0] ... g is palette[15]
 const DIGITS = "0123456789abcdefg";
-const COLOUR = /^#[0-9a-f]{6}$/;
+// #rrggbb is solid, #rrggbbaa is see-through. Each colour has one spelling: solid is never
+// written with ff, and 00 is refused because a pixel that draws nothing is written empty.
+const COLOUR = /^#[0-9a-f]{6}(?:(?!ff|00)[0-9a-f]{2})?$/;
+// the alpha byte of a valid colour, 255 when solid
+export const alphaOf = (colour: string) => (colour.length === 9 ? parseInt(colour.slice(7), 16) : 255);
+// a #rrggbb colour at an opacity in percent (1 to 100), in its one spelling
+export function withOpacity(rgb: string, percent: number): string {
+  const alpha = Math.max(1, Math.round((percent * 255) / 100));
+  return alpha >= 255 ? rgb : rgb + alpha.toString(16).padStart(2, "0");
+}
 
 export interface Skin {
   name: string;
@@ -241,7 +250,7 @@ export function skinArt(input: Skin): SkinArt {
     if (!index) continue;
     const c = skin.palette[index - 1];
     image.data.set(
-      [parseInt(c.slice(1, 3), 16), parseInt(c.slice(3, 5), 16), parseInt(c.slice(5, 7), 16), 255],
+      [parseInt(c.slice(1, 3), 16), parseInt(c.slice(3, 5), 16), parseInt(c.slice(5, 7), 16), alphaOf(c)],
       i * 4,
     );
   }

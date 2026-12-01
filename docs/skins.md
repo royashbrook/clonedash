@@ -25,7 +25,12 @@ a skin is pure data, the same shape in storage and in a share code:
 - `width`, `height`: whole numbers 4 to 100, each on its own (a 100x4 skin is fine). Type
   the size, or step by one. Beyond 32 on either side, tap the whole picture to open up to
   12 by 12 pixels for drawing; WHOLE SKIN picks a different spot. The first tap only zooms.
-- `palette`: at most 16 distinct colours, each `#rrggbb` in lowercase hex. empty is not a colour.
+- `palette`: at most 16 distinct colours in lowercase hex. a solid colour is `#rrggbb`; a
+  see-through one (#171) is `#rrggbbaa`, where `aa` is its alpha, `01` (faintest) to `fe`. each
+  colour has one spelling: `ff` is refused (solid is always written with 6 digits) and `00` is
+  refused (a pixel that draws nothing is written empty, `0`). so every skin saved before
+  see-through colours reads, saves and shares byte for byte as it did. the same colour at two
+  alphas is two palette entries, and counts as two of the 16. empty is not a colour.
 - `pixels`: exactly `width * height` characters, rows top to bottom, left to right. each is a
   palette index from `0123456789abcdefg`: `0` is empty (see-through), `1` is `palette[0]`,
   through `g` for `palette[15]`. an index past the palette is refused.
@@ -86,7 +91,15 @@ skins live under their own localStorage key, `clonedash.skins.v1`, never inside 
    renderer, outlines the drawn footprint, and draws the unchanged collision box, with the kid
    words "the dashed box is what bumps into things. it never changes. your picture only changes
    the look." transparent pixels do not shrink the hitbox and a big picture does not grow it.
-4. **cost.** a skin is turned into a tiny canvas once and kept in a small cache (at most 8);
+4. **see-through colours.** the FAINT to SOLID bar beside the colours sets how solid the pencil
+   and fill draw, 10% to 100% in steps of 10 (100% is the default and writes `#rrggbb`; 50% writes
+   alpha `80`). it does nothing on the eraser or EMPTY, so it is greyed out there. a colour swatch
+   shows the colour at the bar's opacity over a checker; a custom swatch shows its own colour and
+   picking it sets the bar to its opacity. every colour the skin uses that no swatch and bar step
+   makes (a + colour, or an imported alpha between steps) gets its own custom swatch, so it can be
+   picked again exactly. the + picker gives a solid colour, which takes the bar's opacity. each
+   pixel keeps its own alpha in the grid, the preview, the list thumbnails and the cube in a run.
+5. **cost.** a skin is turned into a tiny canvas once and kept in a small cache (at most 8);
    each frame draws that canvas once. no per-frame pixel rebuild, no PNG encoding, no image
    dependency.
 
@@ -125,11 +138,15 @@ IMPORT, from Skins or from My Levels, takes any of them.
   refused and unconfirmed writes, invalid stored data left alone, the codec (compressed
   and raw), bounded inflation, deadline, ambiguous links, prefix dispatch, the QR measurement,
   the editor's pure helpers (resize, fill, contiguous strokes), the drawn rectangle and its
-  anchoring, square-only drawing, and that the body never changes.
+  anchoring, square-only drawing, and that the body never changes. see-through colours: the one
+  spelling, the cap counting two alphas as two colours, solid skins byte-identical in the store
+  and codes, and the alpha byte in the drawn image.
 - `tests/parity.test.mjs` and `tests/migration.test.mjs` (unchanged): the default drawing and
   physics, old saves and old level codes.
 - `tests/skins.spec.js`: touch drawing, resize, save, reload, use, delete, the stale-tab journey
   (both tabs open, A adds, B adds and changes the selection, both reloaded), every share
-  path, and 320-wide and phone-landscape layouts, in both engines.
+  path, and 320-wide and phone-landscape layouts, in both engines. the opacity bar: a
+  see-through pixel keeps its alpha in the grid, the saved skin, the list thumbnail after a
+  reload and the cube on the game canvas, and a full 16-colour skin refuses a second alpha.
 - `npm run test:mutations` breaks a bound, the re-read before a write, the anchoring, the
   square-only guard and the body size in turn and expects these tests to fail.

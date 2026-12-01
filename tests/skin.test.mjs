@@ -27,6 +27,9 @@ import {
   encodeSkin,
   decodeSkin,
   skinLink,
+  skinArt,
+  alphaOf,
+  withOpacity,
 } from "../src/skin.ts";
 import { codeKind, decodeLevel, encodeLevel, MAX_CODE } from "../src/transfer.ts";
 import { SAVE } from "../src/library.ts";
@@ -390,9 +393,92 @@ test("the editor's pure helpers: resize keeps the top-left, fill, contiguous str
   assert.equal(cellAt(100, -180, box, 16, 8), null);
 });
 
+// ---- see-through colours (#171) ----
+
+test("see-through colours: #rrggbb or #rrggbbaa, one spelling each, 01 to fe, lowercase", () => {
+  for (const c of ["#9aff6b", "#9aff6b80", "#9aff6b01", "#9aff6bfe", "#0000001a"])
+    assert.doesNotThrow(() => validateSkin(skin({ palette: [c, "#101825"] })), c);
+  for (const c of [
+    "#9aff6bff", // solid is written #rrggbb
+    "#9aff6b00", // a pixel that draws nothing is written empty
+    "#9aff6b8A",
+    "#9AFF6B80",
+    "#9aff6b8",
+    "#9aff6b800",
+    "#9aff6b8000",
+    "#9af8",
+    "9aff6b80",
+    "#9aff6b 80",
+  ])
+    assert.throws(() => validateSkin(skin({ palette: [c, "#101825"] })), /16 colours/, c);
+  assert.throws(() => validateSkin(skin({ palette: ["#9aff6b80", "#9aff6b80"] })), /16 colours/, "still distinct");
+  // the opacity bar's steps: solid stays 6-digit, every other step is a valid 8-digit colour
+  assert.equal(withOpacity("#ff5c7a", 100), "#ff5c7a");
+  assert.equal(withOpacity("#ff5c7a", 50), "#ff5c7a80");
+  assert.equal(withOpacity("#ff5c7a", 10), "#ff5c7a1a");
+  for (let p = 10; p <= 100; p += 10) {
+    const c = withOpacity("#ff5c7a", p);
+    assert.doesNotThrow(() => validateSkin(skin({ palette: [c, "#101825"] })), c);
+    assert.equal(alphaOf(c), Math.round((p * 255) / 100));
+  }
+  assert.equal(withOpacity("#ff5c7a", 0.1), "#ff5c7a01", "never 00");
+  assert.equal(alphaOf("#ff5c7a"), 255);
+});
+
+test("the same colour at two opacities is two colours: the 16-colour cap still holds", () => {
+  const sixteen = Array.from({ length: 8 }, (_, i) => `#0000${(i + 16).toString(16)}`).flatMap((c) => [c, `${c}80`]);
+  assert.doesNotThrow(() => validateSkin(skin({ palette: sixteen })));
+  assert.throws(() => validateSkin(skin({ palette: [...sixteen, "#00001033"] })), /16 colours/);
+  const cells = Array.from({ length: 17 }, (_, i) => (i ? withOpacity("#ff5c7a", 100 - i * 5) : "#ff5c7a"));
+  assert.throws(() => fromCells("x", 4, 5, [...cells, "", "", ""]), /16 colours/);
+  assert.equal(fromCells("x", 4, 4, cells.slice(0, 16)).palette.length, 16);
+});
+
+test("a solid skin is byte for byte what it was in the store, a code and a link; a see-through one round-trips", async () => {
+  const solid = skin({ name: "Old", palette: ["#9aff6b", "#101825", "#ffffff"], pixels: "0123".repeat(16) });
+  const store = JSON.stringify({ version: 1, next: 3, skins: [{ id: 2, skin: solid }], selected: 2 });
+  assert.equal(JSON.stringify(readSkins(store)), store, "an existing store reads back identical");
+  const storage = memory({ [SKINS]: store });
+  commitSkins(storage, () => {});
+  assert.equal(storage.getItem(SKINS), store, "a write leaves an all-solid store byte-identical");
+  const code = raw(solid);
+  assert.equal(raw(await decodeSkin(code)), code, "an existing raw code reads back identical");
+  const packed = await encodeSkin(solid);
+  assert.equal(JSON.stringify(await decodeSkin(packed)), JSON.stringify(solid));
+  assert.equal(JSON.stringify(await decodeSkin(skinLink(packed, "https://e.test/"))), JSON.stringify(solid));
+  assert.equal(JSON.stringify(validateSkin(solid)), JSON.stringify(solid));
+
+  const glassy = skin({ name: "Glass", palette: ["#9aff6b", "#9aff6b80", "#101825e6"], pixels: "0123".repeat(16) });
+  const saved = commitSkins(memory(), (s) => addSkin(s, glassy));
+  assert.deepEqual(saved.skins[0].skin, glassy);
+  assert.deepEqual(await decodeSkin(await encodeSkin(glassy)), glassy);
+  assert.deepEqual(await decodeSkin(raw(glassy)), glassy);
+  const cells = toCells(glassy);
+  assert.deepEqual(cells.slice(0, 4), ["", "#9aff6b", "#9aff6b80", "#101825e6"], "the editor keeps each pixel's alpha");
+  assert.deepEqual(fromCells("Glass", 8, 8, cells), glassy);
+});
+
+test("skinArt writes each pixel's own alpha into the image", () => {
+  let put = null;
+  const canvas = {
+    getContext: () => ({
+      createImageData: (w, h) => ({ data: new Uint8ClampedArray(w * h * 4) }),
+      putImageData: (image) => (put = image),
+    }),
+  };
+  const document = globalThis.document;
+  globalThis.document = { createElement: () => canvas };
+  try {
+    skinArt(skin({ palette: ["#ff5c7a", "#ff5c7a80", "#1018251a"], pixels: "0123" + "0".repeat(60) }));
+  } finally {
+    globalThis.document = document;
+  }
+  assert.deepEqual([...put.data.slice(0, 16)], [0, 0, 0, 0, 255, 92, 122, 255, 255, 92, 122, 128, 16, 24, 37, 26]);
+});
+
 // ---- drawing ----
 
-const art = (width, height) => ({ image: { tiny: `${width}x${height}` }, width, height });
+const art =(width, height) => ({ image: { tiny: `${width}x${height}` }, width, height });
 const pose = (over = {}) => ({ ...createState(LEVELS[0]), mode: "square", gravity: -1, x: 9, y: 2, grounded: true, ...over });
 const frame = (state, skinArt, extra = {}) =>
   canvasLog({ state, level: LEVELS[0], camera: 5, cameraY: 1, time: 0.2, reduced: false, ...(skinArt === undefined ? {} : { skin: skinArt }), ...extra });
