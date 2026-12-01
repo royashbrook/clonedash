@@ -212,6 +212,8 @@ try {
     // Skins (#107, docs/skins.md): a dropped bound, an overwritten save, a skin in the wrong mode,
     // shifted anchoring and a changed body must each fail their own test.
     ["skin.ts", "(v as number) <= MAX_SIDE", "true", "the schema: every bound", "skin.test.mjs"],
+    ["skin.ts", "(?:(?!ff|00)[0-9a-f]{2})?$/", "(?:[0-9a-f]{2})?$/", "see-through colours", "skin.test.mjs"],
+    ["skin.ts", "alphaOf(c)],", "255],", "skinArt writes each pixel's own alpha", "skin.test.mjs"],
     ["skin.ts", "if (store.skins.length >= MAX_SKINS)", "if (false)", "the store: 100 skins", "skin.test.mjs"],
     ["skin.ts", "await unpackCode(code, PREFIX, MAX_SKIN_BYTES, \"skin\")", "await unpackCode(code, PREFIX, MAX_SKIN_BYTES * 100, \"skin\")", "skin inflation is bounded", "skin.test.mjs"],
     ["skin.ts", "const portable = (skin: Skin) => validateSkin(skin);", "const portable = (skin: Skin) => skin;", "the export carries", "skin.test.mjs"],
