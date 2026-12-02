@@ -59,10 +59,10 @@ test("the page icon is inline, the same picture as public/icon.svg (#179)", asyn
   assert.equal(links?.length, 1);
   const [, svg] = links[0].match(/href="data:image\/svg\+xml,([^"]*)"/) ?? [];
   assert(svg, `icon link is not an inline svg: ${links[0]}`);
-  assert.equal(
-    decodeURIComponent(svg),
-    await readFile("public/icon.svg", "utf8"),
-  );
+  const file = await readFile("public/icon.svg", "utf8");
+  assert.equal(decodeURIComponent(svg), file);
+  // a raw # would cut the url at a fragment, so pin the full escape
+  assert.equal(svg, encodeURIComponent(file));
 });
 
 test('all recordings and their attribution ship offline within a mobile download budget', async () => {
