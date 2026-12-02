@@ -53,6 +53,18 @@ test("artifact has one identity, a complete offline shell and the installed runt
   );
 });
 
+test("the page icon is inline, the same picture as public/icon.svg (#179)", async () => {
+  const html = await readFile("dist/index.html", "utf8");
+  const links = html.match(/<link rel="icon" href="[^"]*"/g);
+  assert.equal(links?.length, 1);
+  const [, svg] = links[0].match(/href="data:image\/svg\+xml,([^"]*)"/) ?? [];
+  assert(svg, `icon link is not an inline svg: ${links[0]}`);
+  assert.equal(
+    decodeURIComponent(svg),
+    await readFile("public/icon.svg", "utf8"),
+  );
+});
+
 test('all recordings and their attribution ship offline within a mobile download budget', async () => {
   const worker=await readFile('dist/sw.js','utf8');
   const credits=await readFile('dist/music/credits.html','utf8');
