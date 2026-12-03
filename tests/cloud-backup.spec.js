@@ -45,7 +45,12 @@ test('a signed-in phone checkpoints, a new tablet restores without uploading its
     await expect.poll(()=>writes).toBe(2);
     const t=await tablet.newPage();await t.goto('/#backup-account');
     await expect(t.getByRole('button',{name:'RESTORE ON THIS DEVICE'})).toBeVisible();expect(writes).toBe(2);
-    t.once('dialog',dlg=>dlg.accept()); await t.getByRole('button',{name:'RESTORE ON THIS DEVICE'}).click();
+    t.once('dialog',dlg=>dlg.accept());
+    await Promise.all([
+      t.waitForEvent('framenavigated',frame=>frame===t.mainFrame()),
+      t.getByRole('button',{name:'RESTORE ON THIS DEVICE'}).click(),
+    ]);
+    await t.waitForLoadState('domcontentloaded');
     await expect.poll(()=>t.evaluate(()=>JSON.parse(localStorage.getItem('clonedash.v1')??'{}').best?.[0])).toBe(97);
     await p.getByRole('button',{name:'SIGN OUT'}).click();
     await expect(p.getByText('Signed out. Both saves are unchanged.')).toBeVisible();
