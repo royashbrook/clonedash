@@ -103,7 +103,7 @@ test('the TRIGGERS tab places a move and a colour trigger, and EDIT OBJECT sets 
   await expect(page.locator('#selection')).toContainText('COLOR TRIGGER');
   await page.screenshot({ path: 'test-results/triggers-tab.png' });
   await page.locator('#edit-object').click();
-  const sheet = page.locator('dialog');
+  const sheet = page.getByRole('dialog', { name: 'Edit object', exact: true });
   await expect(sheet.locator('#trigger-color')).toBeVisible();
   await expect(sheet.locator('#group-id')).toHaveCount(0); // a trigger has no group of its own
   await sheet.locator('#trigger-color').selectOption('#53e3ff');
@@ -131,7 +131,7 @@ test('a trigger takes TOUCH, MULTI shows only with it and goes when TOUCH does; 
   const cell = await grid(page);
   await cell(5, 0);
   await page.locator('#edit-object').click();
-  const sheet = page.locator('dialog');
+  const sheet = page.getByRole('dialog', { name: 'Edit object', exact: true });
   await expect(sheet.locator('#trigger-multi')).toHaveCount(0);
   await sheet.getByLabel('TOUCH: fires when you touch it, not when you pass it').check();
   await expect.poll(async () => (await stored(page)).draft.objects[0]).toEqual(piece('move-trigger', 5, 0, { target: 1, moveY: 2, touch: true }));
@@ -164,7 +164,7 @@ test('EDIT OBJECT gives a piece a group id, and blank takes it away', async ({ p
   const cell = await grid(page);
   await cell(5, 0);
   await page.locator('#edit-object').click();
-  const sheet = page.locator('dialog');
+  const sheet = page.getByRole('dialog', { name: 'Edit object', exact: true });
   await expect(sheet).toContainText('GROUP ID');
   await sheet.locator('#group-id').fill('3'); await sheet.locator('#group-id').dispatchEvent('change');
   expect((await stored(page)).draft.objects[0]).toEqual(piece('block', 5, 0, { group: 3 }));
