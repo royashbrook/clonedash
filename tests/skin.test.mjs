@@ -29,6 +29,7 @@ import {
   skinLink,
   skinArt,
   alphaOf,
+  paintOver,
   withOpacity,
 } from "../src/skin.ts";
 import { codeKind, decodeLevel, encodeLevel, MAX_CODE } from "../src/transfer.ts";
@@ -423,6 +424,19 @@ test("see-through colours: #rrggbb or #rrggbbaa, one spelling each, 01 to fe, lo
   }
   assert.equal(withOpacity("#ff5c7a", 0.1), "#ff5c7a01", "never 00");
   assert.equal(alphaOf("#ff5c7a"), 255);
+});
+
+test("paint stacks in source-over order and shares as a normal palette colour", async () => {
+  const tint = "#ff000080";
+  assert.equal(paintOver(tint, ""), tint);
+  assert.equal(paintOver("", tint), "");
+  assert.equal(paintOver("#0000ff", tint), "#0000ff");
+  assert.equal(paintOver(tint, "#0000ff"), "#80007f");
+  assert.equal(paintOver(tint, "#0000ff80"), "#aa0055c0");
+  assert.equal(paintOver("#0000ff80", tint), "#5500aac0");
+  const mix = paintOver(tint, "#0000ff80");
+  const skin = fromCells("layered", 4, 4, Array(16).fill(mix));
+  assert.deepEqual(toCells(await decodeSkin(await encodeSkin(skin))), Array(16).fill(mix));
 });
 
 test("the same colour at two opacities is two colours: the 16-colour cap still holds", () => {
