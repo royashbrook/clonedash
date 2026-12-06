@@ -57,3 +57,15 @@ test('group lists are bounded, unique, and never coexist with the legacy field',
   assert.throws(()=>validateLevel(trail(block({group:3,groups:[3,4]}))),/group/);
   assert.throws(()=>validateLevel(trail(trigger('move-trigger',{groups:[3,4]}))),/group/);
 });
+
+test('a dotted sign keeps its lettering and both group ids when shared or backed up',async()=>{
+  const sign={...object('text',8,2),text:'Go!',lettering:'dots',groups:[2,5]};
+  const l=trail(sign);
+  const code=await encodeLevel(l);
+  assert.match(code,/^cdl7\./);
+  assert.deepEqual((await decodeLevel(code)).objects[0],sign);
+  const game=readSave(null,1);
+  storeDraft(game,l);
+  const copy=await decodeBackup(await encodeBackup({game,skins:emptyStore()},1),1);
+  assert.deepEqual(copy.game.draft.objects[0],sign);
+});
