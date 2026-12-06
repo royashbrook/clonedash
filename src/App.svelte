@@ -318,6 +318,7 @@
     visited: Set<string>;
   } | null = null;
   const edits = new EditHistory();
+  let sliding: { id: string; before: Level; group: number[] } | null = null;
   let portrait = $state(false),
     paused = false,
     testing = $state(false), // a run over the editor grid, palette still up (TRY)
@@ -498,6 +499,7 @@
     current = COURSE_ORDER.find((i) => save.best[i] !== 100) ?? COURSE_ORDER[0];
   }
   function setMode(next: Screen) {
+    endSlider();
     endStroke();
     mode = next;
     testing = false;
@@ -875,6 +877,7 @@
     else if (paused && (!panel || (turned && panel.title === "Paused"))) pause();
   }
   function interrupt() {
+    endSlider();
     endStroke(); // the window lost focus or the page went away: the stroke ends (rule 6d)
     pause();
     run.interrupt();
@@ -1112,11 +1115,25 @@
     if (live()) snapshot();
     raf = requestAnimationFrame(frame);
   }
-  function saveDraft(previousSelection: number[] | null = group) {
+  // Save every slider tick, but keep just the two ends of the gesture for undo.
+  function endSlider(id?: string) {
+    if (!sliding || (id !== undefined && sliding.id !== id)) return;
+    edits.push({ before: sliding.before, after: save.draft, groupBefore: sliding.group, groupAfter: sliding.group });
+    sliding = null;
+    canUndo = edits.done.length > 0;
+    canRedo = edits.undone.length > 0;
+  }
+  function finishRange(event: Event) {
+    endSlider((event.currentTarget as HTMLInputElement).id);
+  }
+  function saveDraft(previousSelection: number[] | null = group, sliderId?: string) {
+    if (sliding && (sliding.id !== sliderId || sliding.group.length !== group.length ||
+      sliding.group.some((n, i) => n !== group[i]))) endSlider();
     const before = save.draft;
     try {
       storeDraft(save, draft);
-      if (previousSelection !== null)
+      if (sliderId) sliding ??= { id: sliderId, before, group: [...group] };
+      else if (previousSelection !== null)
         edits.push({ before, after: save.draft, groupBefore: [...previousSelection], groupAfter: [...group] });
       persist();
     } catch {
@@ -1144,6 +1161,7 @@
   }
   // A new or imported level must never inherit the previous level's undo.
   function forget() {
+    sliding = null;
     endStroke();
     edits.clear();
     canUndo = canRedo = false;
@@ -1246,6 +1264,7 @@
   // it painted before the turn, a pinch keeps and saves its last good shape, a box sweep is dropped,
   // and no finger from before the turn counts again until it comes down fresh
   function letGo() {
+    endSlider();
     endStroke();
     if (pinch) {
       pinch = null;
@@ -1261,20 +1280,26 @@
     fingers.clear();
   }
   function stepTo(step: Step | null, side: "before" | "after") {
-    if (step) {
-      draft = structuredClone(step[side]);
-      group = [...(side === "before" ? step.groupBefore : step.groupAfter)];
-      const m = draft.offMap ? BUILD_MARGIN : 0;
-      pan = Math.max(-m, Math.min(pan, draft.length - 8 + m));
-      panY = Math.max(-m, Math.min(panY, levelHeight(draft) - 7 + (m ? m + 1 : 0)));
+    if (!step) {
+      canUndo = edits.done.length > 0;
+      canRedo = edits.undone.length > 0;
+      toast("That edit is no longer available.");
+      return;
     }
+    draft = structuredClone(step[side]);
+    group = [...(side === "before" ? step.groupBefore : step.groupAfter)];
+    const m = draft.offMap ? BUILD_MARGIN : 0;
+    pan = Math.max(-m, Math.min(pan, draft.length - 8 + m));
+    panY = Math.max(-m, Math.min(panY, levelHeight(draft) - 7 + (m ? m + 1 : 0)));
     saveDraft(null);
   }
   function undo() {
+    endSlider();
     endStroke();
     stepTo(edits.undo(save.draft), "before");
   }
   function redo() {
+    endSlider();
     endStroke();
     stepTo(edits.redo(save.draft), "after");
   }
@@ -1535,7 +1560,7 @@
       return;
     }
     draft = next;
-    saveDraft();
+    saveDraft(group, axis === 0 ? "scale-x" : "scale-y");
   }
   // The Angle slider: any whole degree for blocks, spikes and ramps. The quarter-turn buttons
   // keep working on top of it (they add 90 to whatever angle is set).
@@ -1558,7 +1583,7 @@
       return;
     }
     draft = next;
-    saveDraft();
+    saveDraft(group, "angle");
   }
   // The ring controls: colour and bounce height. The defaults are stored as "no field".
   function setRing(change: Pick<Piece, "color" | "bounce">) {
@@ -1575,7 +1600,7 @@
     }, (o) => RINGS.includes(o.type) && (change.bounce === undefined || (o.type === "ring" && !(o.flipsGravity || o.dash))));
     validateLevel(next);
     draft = next;
-    saveDraft();
+    saveDraft(group, change.bounce === undefined ? undefined : "bounce");
   }
   function setText(edit: Pick<Piece, "text" | "lettering">, field: HTMLInputElement | HTMLSelectElement) {
     const next = changed((piece) => Object.assign(piece, edit), (o) => o.type === "text");
@@ -1643,7 +1668,7 @@
     if (ids.length > MAX_GROUP || ids.some(id => !Number.isInteger(id) || id < 1 || id > MAX_GROUP) ||
         new Set(ids).size !== ids.length) {
       input.value = groupIds(selection).join(", ");
-      toast(`Use distinct numbers from 1 to ${MAX_GROUP}, separated by commas. Leave blank for none.`);
+      toast(`Use each number only once, from 1 to ${MAX_GROUP}. Separate them with commas, or leave blank for none.`);
       return;
     }
     const next = changed((piece) => {
@@ -2384,6 +2409,7 @@
       ><label
         >Width <input
           id="scale-x"
+          onchange={finishRange} onblur={finishRange} onpointercancel={finishRange}
           type="range"
           min="0.25"
           max="4"
@@ -2396,6 +2422,7 @@
       ><label
         >Height <input
           id="scale-y"
+          onchange={finishRange} onblur={finishRange} onpointercancel={finishRange}
           type="range"
           min="0.25"
           max="4"
@@ -2408,6 +2435,7 @@
       ><label
         >Angle <input
           id="angle"
+          onchange={finishRange} onblur={finishRange} onpointercancel={finishRange}
           type="range"
           min="0"
           max="359"
@@ -2430,6 +2458,7 @@
       ><label
         >Bounce <input
           id="bounce"
+          onchange={finishRange} onblur={finishRange} onpointercancel={finishRange}
           type="range"
           min="0.25"
           max="10"

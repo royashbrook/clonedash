@@ -15,7 +15,7 @@ test('a fresh sign never catches a passing player; no touch can be switched off 
 });
 test('only signs carry a short, printable line and one known design', () => {
   const sign = object('text', 5);
-  for (const value of [42, null, '', '   ', 'a\nb', 'a\u0000b', 'a'.repeat(TEXT_LIMIT+1)])
+  for (const value of [42, null, '', '   ', 'a\nb', 'a\u0000b', 'a\u0085b', 'a\u2028b', 'a\u2029b', 'a'.repeat(TEXT_LIMIT+1)])
     assert.throws(() => validateLevel(level({...sign,text:value})), /single line/);
   assert.throws(() => validateLevel(level({...sign,lettering:'bogus'})), /style/);
   assert.throws(() => validateLevel(level({...object('block', 5),text:'no'})), /Only text/);

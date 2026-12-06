@@ -131,6 +131,69 @@ test('undo restores deleted objects but never carries them into a new level', as
   expect(await cells(page)).toEqual([]);
 });
 
+test('one long angle drag takes one undo and leaves an earlier delete recoverable', async ({ page }) => {
+  await seed(page, [piece('spike', 7), piece('block', 10)]);
+  await openEditor(page);
+  await page.locator('#delete-all').click();
+  await page.getByRole('button', { name: 'DELETE ALL OBJECTS', exact: true }).click();
+  await page.mouse.click(...(await grid(page))(5, 2));
+  const angle = page.locator('#angle');
+  await angle.scrollIntoViewIfNeeded();
+  const box = await angle.boundingBox();
+  // Count actual native inputs so this cannot pass on a throttled, one-tick drag.
+  await angle.evaluate(el => { el.dataset.ticks = '0'; el.addEventListener('input', () => el.dataset.ticks = String(+el.dataset.ticks + 1)); });
+  await page.mouse.move(box.x + 5, box.y + box.height / 2);
+  await page.mouse.down();
+  await page.mouse.move(box.x + box.width - 6, box.y + box.height / 2, { steps: 85 });
+  await page.mouse.up();
+  expect(+(await angle.getAttribute('data-ticks'))).toBeGreaterThan(30);
+  const turned = (await stored(page)).draft.objects[0].rotation;
+  expect(turned).toBeGreaterThan(0);
+  const undo = page.locator('#undo');
+  await undo.click();
+  expect((await stored(page)).draft.objects[0].rotation).toBe(0);
+  await undo.click();
+  expect(await cells(page)).toEqual([]);
+  await undo.click();
+  expect(await cells(page)).toEqual([['spike', 7, 0], ['block', 10, 0]]);
+  for (let i = 0; i < 3; i++) await page.locator('#redo').click();
+  expect((await stored(page)).draft.objects[0].rotation).toBe(turned);
+});
+
+test('width, height and bounce keep separate undo steps, and a no-op leaves redo alone', async ({ page }) => {
+  await seed(page, [piece('ring', 5, 2)]);
+  await openEditor(page);
+  await page.locator('#select-tool').click();
+  await page.mouse.click(...(await grid(page))(5, 2));
+  const saved = async () => (await stored(page)).draft.objects[0];
+  const states = [await saved()];
+  async function slide(id, values) {
+    await page.locator(id).evaluate((el, ticks) => {
+      for (const value of ticks) {
+        el.value = String(value);
+        el.dispatchEvent(new Event('input', { bubbles: true }));
+      }
+      el.dispatchEvent(new Event('change', { bubbles: true }));
+    }, values);
+  }
+  for (const [id, values] of [['#scale-x', [1.25, 1.5]], ['#scale-y', [1.5, 2]], ['#bounce', [3, 4]], ['#bounce', [5, 6]]]) {
+    await slide(id, values);
+    const after = await saved();
+    expect(after).not.toEqual(states.at(-1));
+    states.push(after);
+  }
+  for (const before of states.slice(0, -1).reverse()) {
+    await page.locator('#undo').click();
+    expect(await saved()).toEqual(before);
+  }
+  await slide('#scale-x', [1.5, 1]);
+  await expect(page.locator('#undo')).toBeDisabled();
+  for (const after of states.slice(1)) {
+    await page.locator('#redo').click();
+    expect(await saved()).toEqual(after);
+  }
+});
+
 test('SWIPE on: a fast native drag paints every cell on its path, saves once, and going back over it changes nothing', async ({ page }) => {
   await seed(page, []);
   await openEditor(page);

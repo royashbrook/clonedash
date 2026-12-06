@@ -63,7 +63,9 @@ older copy reads the same.
 the prefix says what an older reader must refuse rather than silently play differently: `cdl2`
 wide pieces and touch triggers (#117), `cdl3` a level's own loop (#121), `cdl4` starting settings
 and off-map pieces (docs/start-settings.md), `cdl5` a level's own song (docs/loops.md), `cdl6` a
-level's own background or ground colour (`backgroundColor`, `groundColor`, docs/level-colours.md).
+level's own background or ground colour (`backgroundColor`, `groundColor`, docs/level-colours.md),
+and `cdl7` a piece that belongs to more than one group. a single group still uses `group`.
+a text sign alone does not raise the prefix: older readers already refuse unknown object types.
 the highest one a level uses wins, and decoding refuses a field under a prefix lower than its own.
 a level that uses none of them is still `cdl1`.
 

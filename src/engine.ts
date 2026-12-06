@@ -1077,7 +1077,7 @@ export function validateLevel(input: unknown): Level {
       throw Error("Invalid object");
     if (o.type === "text") {
       if (typeof o.text !== "string" || !o.text.trim() || o.text.length > TEXT_LIMIT || /[\u0000-\u001f\u007f-\u009f\u2028\u2029]/u.test(o.text))
-        throw Error("Text must be a short, single line.");
+        throw Error(`Type a single line of text (1 to ${TEXT_LIMIT} characters).`);
       if (o.lettering !== undefined && !["plain", "cursive", "dots"].includes(o.lettering))
         throw Error("Unknown lettering style.");
     } else if (o.text !== undefined || o.lettering !== undefined) throw Error("Only text objects have lettering.");
