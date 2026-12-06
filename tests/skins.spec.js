@@ -325,8 +325,9 @@ test("the opacity bar draws see-through pixels that keep their alpha through sav
 test("translucent strokes stack once per gesture; undo restores a whole stroke, fill, resize, and clear (#181)", async ({ page }) => {
   await open(page);
   await newSkin(page);
-  const undo = page.locator("#undo-skin");
+  const undo = page.locator("#undo-skin"), redo = page.getByRole("button", { name: "REDO", exact: true });
   await expect(undo).toBeDisabled();
+  await expect(redo).toBeDisabled({ timeout: 1500 });
   await clearGrid(page);
   await page.getByRole("button", { name: "RED", exact: true }).click();
   await page.locator("#skin-opacity").fill("50");
@@ -352,16 +353,28 @@ test("translucent strokes stack once per gesture; undo restores a whole stroke, 
   expect(await savePixels()).toEqual(two);
   await undo.click();
   expect((await savePixels()).slice(8, 16)).toEqual(Array(8).fill("#ff5c7a80"));
+  await redo.click();
+  expect(await savePixels()).toEqual(two);
+  await redo.click();
+  expect((await savePixels()).length).toBe(9 * 8);
+  await expect(redo).toBeDisabled();
+  await undo.click();
+  await undo.click();
   await page.locator("#tool-fill").click();
   await page.getByRole("button", { name: "RED", exact: true }).click();
   await finger(page, "pointerdown", 11, left);
   expect((await savePixels()).slice(8, 16)).toEqual(Array(8).fill("#ff5c7ac0"));
+  await expect(redo).toBeDisabled();
   await undo.click();
   await undo.click();
   expect(await savePixels()).toEqual(Array(64).fill(""));
   await undo.click(); // recover the starter that CLEAR removed
   expect((await savePixels())[0]).toBe("#ffffff");
   await expect(undo).toBeDisabled();
+  await expect(redo).toBeEnabled();
+  await page.locator("#skin-done").click();
+  await page.locator("#new-skin").click();
+  await expect(redo).toBeDisabled();
 });
 
 test("the same colour at two opacities is two colours: a full skin refuses a 17th (#171)", async ({ page }) => {

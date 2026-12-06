@@ -103,7 +103,8 @@ skins live under their own localStorage key, `clonedash.skins.v1`, never inside 
    to build up the colour; SOLID replaces and EMPTY erases. the mixed pixel saves and shares
    like any other colour. a stroke that would need a seventeenth colour is not applied.
    UNDO takes back one gesture, fill, clear, resize or name edit, up to 32 changes in this
-   editing session. SAVE is still explicit after undo.
+   editing session. REDO brings those changes back one at a time. Making another edit clears
+   redo; opening a skin starts fresh. SAVE is still explicit after either button.
 5. **cost.** a skin is turned into a tiny canvas once and kept in a small cache (at most 8);
    each frame draws that canvas once. no per-frame pixel rebuild, no PNG encoding, no image
    dependency.
