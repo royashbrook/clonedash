@@ -110,21 +110,28 @@
     opacity = $state(100); // the opacity bar, in percent; it never touches the eraser or empty
   type Picture = { cells: string[]; width: number; height: number; name: string };
   const picture = (): Picture => ({ cells, width, height, name });
-  let saved = $state.raw<Picture | null>(null), history = $state.raw<Picture[]>([]);
+  let saved = $state.raw<Picture | null>(null), history = $state.raw<Picture[]>([]), undone = $state.raw<Picture[]>([]);
   const dirty = $derived(saved !== null && (cells !== saved.cells || name !== saved.name));
   let renameStarted = false;
   function remember(before: Picture) {
     history = [...history.slice(-31), before];
+    undone = [];
   }
-  function undo() {
+  function stepPicture(forward: boolean) {
     endStroke();
-    const before = history.at(-1);
-    if (!before) return;
-    history = history.slice(0, -1);
-    if (width !== before.width || height !== before.height) origin = null;
-    ({ cells, width, height, name } = before);
+    const next = (forward ? undone : history).at(-1);
+    if (!next) return;
+    if (forward) {
+      history = [...history, picture()];
+      undone = undone.slice(0, -1);
+    } else {
+      undone = [...undone, picture()];
+      history = history.slice(0, -1);
+    }
+    if (width !== next.width || height !== next.height) origin = null;
+    ({ cells, width, height, name } = next);
     changed = 0;
-    say("Undone.");
+    say(forward ? "Redone." : "Undone.");
   }
   let message = $state(""),
     failed = $state(false);
@@ -200,6 +207,7 @@
     tool = "pencil";
     saved = picture();
     history = [];
+    undone = [];
     renameStarted = false;
     say("");
     view = "edit";
@@ -598,6 +606,7 @@
           value={name}
           onfocus={() => (renameStarted = false)}
           oninput={(e) => {
+            if (name === e.currentTarget.value) return;
             if (!renameStarted) remember(picture());
             renameStarted = true;
             name = e.currentTarget.value;
@@ -641,7 +650,8 @@
               aria-pressed={tool === id}
               onclick={() => (tool = id)}>{label}</button
             >{/each}<button id="clear-skin" onclick={clear}>CLEAR</button>
-          <button id="undo-skin" onclick={undo} disabled={!history.length}>UNDO</button>
+          <button id="undo-skin" onclick={() => stepPicture(false)} disabled={!history.length}>UNDO</button>
+          <button id="redo-skin" onclick={() => stepPicture(true)} disabled={!undone.length}>REDO</button>
         </div>
         <div class="palette" role="group" aria-label="Colours">
           <!-- a swatch shows the colour it draws: the fixed ones at the bar's opacity, a custom one
