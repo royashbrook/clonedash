@@ -82,7 +82,7 @@
   } from "./skin.ts";
   import { pinchStart, pinchTransform, type Pinch } from "./gesture.ts";
   import { duplicateGroup, inBox, transformGroup } from "./group.ts";
-  import { cellsAlong, eraseAlong, paintCell, StrokeHistory, type Step } from "./swipe.ts";
+  import { cellsAlong, eraseAlong, paintCell, EditHistory, type Step } from "./swipe.ts";
   import type {
     Edges,
     Level,
@@ -299,7 +299,7 @@
   let pinch: Pinch | null = null;
   // SWIPE (#106, docs/ramps-and-boosters.md rule 6): off at first, and off the editor is as it
   // was. On, one finger paints the chosen piece, or with ERASE removes pieces, along its path
-  // (src/swipe.ts). A stroke is saved once, when it ends, as one step of a strokes-only history.
+  // (src/swipe.ts). A stroke is saved once, when it ends, as one edit.
   let swipe = $state(false),
     canUndo = $state(false),
     canRedo = $state(false);
@@ -314,7 +314,7 @@
     said: Set<string>;
     visited: Set<string>;
   } | null = null;
-  const strokes = new StrokeHistory();
+  const edits = new EditHistory();
   let portrait = $state(false),
     paused = false,
     testing = $state(false), // a run over the editor grid, palette still up (TRY)
@@ -1109,20 +1109,20 @@
     if (live()) snapshot();
     raf = requestAnimationFrame(frame);
   }
-  // Every edit saves through here. Any edit but a stroke, an undo or a redo clears the strokes
-  // history, so an older stroke can never undo it (rule 6e).
-  function saveDraft(stroked = false) {
-    if (!stroked) strokes.clear();
-    canUndo = strokes.done.length > 0;
-    canRedo = strokes.undone.length > 0;
+  function saveDraft(previousSelection: number[] | null = group) {
+    const before = save.draft;
     try {
       storeDraft(save, draft);
+      if (previousSelection !== null)
+        edits.push({ before, after: save.draft, groupBefore: [...previousSelection], groupAfter: [...group] });
       persist();
     } catch {
       toast(
         "Keep objects inside the trail, after the start and before the finish.",
       );
     }
+    canUndo = edits.done.length > 0;
+    canRedo = edits.undone.length > 0;
     draft = { ...draft, objects: [...draft.objects] };
     if (testing) run = new Run(draft); // an edit mid-run starts the run over on the new trail
   }
@@ -1139,10 +1139,10 @@
     draft = next;
     saveDraft();
   }
-  // another level in the editor: the strokes history was for the old one
+  // A new or imported level must never inherit the previous level's undo.
   function forget() {
     endStroke();
-    strokes.clear();
+    edits.clear();
     canUndo = canRedo = false;
   }
   const painting = () => swipe && tool !== "select" && tool !== "multi";
@@ -1237,13 +1237,7 @@
       return;
     }
     group = tool === "erase" || st.placed < 0 ? [] : [st.placed];
-    strokes.push({
-      before: st.before,
-      after: structuredClone(draft.objects),
-      groupBefore: st.group,
-      groupAfter: [...group],
-    });
-    saveDraft(true);
+    saveDraft(st.group);
   }
   // a turn ends every editor gesture where it stands (docs/portrait.md rule 3): a stroke keeps what
   // it painted before the turn, a pinch keeps and saves its last good shape, a box sweep is dropped,
@@ -1265,25 +1259,21 @@
   }
   function stepTo(step: Step | null, side: "before" | "after") {
     if (step) {
-      const next = { ...draft, objects: structuredClone(step[side]) };
-      try {
-        validateLevel(next);
-        draft = next;
-        group = [...(side === "before" ? step.groupBefore : step.groupAfter)];
-      } catch {
-        strokes.clear();
-      }
-    } else if (!strokes.done.length && !strokes.undone.length)
-      toast("Something else changed since that swipe, so it cannot be undone.");
-    saveDraft(true);
+      draft = structuredClone(step[side]);
+      group = [...(side === "before" ? step.groupBefore : step.groupAfter)];
+      const m = draft.offMap ? BUILD_MARGIN : 0;
+      pan = Math.max(-m, Math.min(pan, draft.length - 8 + m));
+      panY = Math.max(-m, Math.min(panY, levelHeight(draft) - 7 + (m ? m + 1 : 0)));
+    }
+    saveDraft(null);
   }
   function undo() {
     endStroke();
-    stepTo(strokes.undo(draft.objects), "before");
+    stepTo(edits.undo(save.draft), "before");
   }
   function redo() {
     endStroke();
-    stepTo(strokes.redo(draft.objects), "after");
+    stepTo(edits.redo(save.draft), "after");
   }
   function openEditor() {
     closeSheet();
@@ -1473,9 +1463,10 @@
       );
       return;
     }
+    const previous = [...group];
     draft.objects.push(piece);
     select(draft.objects.length - 1);
-    saveDraft();
+    saveDraft(previous);
   }
   function changed(change: (o: Piece) => void, fits = (o: Piece) => true) {
     return {
@@ -1763,17 +1754,19 @@
   }
   function deleteSelected() {
     if (selected < 0) return;
+    const previous = [...group];
     draft.objects = draft.objects.filter((_, i) => !group.includes(i));
     select(-1);
-    saveDraft();
+    saveDraft(previous);
   }
   function duplicate() {
     try {
       const copies =
         group.length > 1 ? duplicateGroup(draft, group) : [duplicateObject(draft, selected)];
+      const previous = [...group];
       draft.objects.push(...copies);
       group = copies.map((_, i) => draft.objects.length - copies.length + i);
-      saveDraft();
+      saveDraft(previous);
     } catch (error) {
       toast(error instanceof Error ? error.message : "Cannot copy object.");
     }
@@ -1782,15 +1775,16 @@
     if (draft.objects.length)
       void sheet(
         "Delete all objects?",
-        `Remove all ${draft.objects.length} objects from this draft? This cannot be undone. Your completed trails will stay.`,
+        `Remove all ${draft.objects.length} objects from this draft? You can undo this edit. Your completed trails will stay.`,
         [
           ["CANCEL", closeSheet, true],
           [
             "DELETE ALL OBJECTS",
             () => {
+              const previous = [...group];
               draft.objects = [];
               select(-1);
-              saveDraft();
+              saveDraft(previous);
               closeSheet();
             },
           ],
@@ -2330,9 +2324,9 @@
           id="erase-tool"
           aria-pressed={tool === "erase"}
           onclick={() => (tool = "erase")}>ERASE</button
-        ><button id="undo" disabled={!canUndo} onclick={undo}>UNDO</button
+        >{/if}<button id="undo" disabled={!canUndo} onclick={undo}>UNDO</button
         ><button id="redo" disabled={!canRedo} onclick={redo}>REDO</button
-        >{/if}<button id="duplicate-object" disabled={!selection} onclick={duplicate}
+        ><button id="duplicate-object" disabled={!selection} onclick={duplicate}
         >COPY + PASTE</button
       ><button id="edit-object" disabled={!selection} onclick={editObject}
         >EDIT OBJECT</button

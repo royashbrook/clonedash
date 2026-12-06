@@ -100,11 +100,35 @@ test('SWIPE off: a drag with a piece places one piece where it starts, and does 
   await openEditor(page);
   const at = await grid(page);
   await expect(page.locator('#swipe-tool')).toHaveAttribute('aria-pressed', 'false');
-  await expect(page.locator('#undo')).toHaveCount(0);
+  await expect(page.locator('#undo')).toBeDisabled();
   await page.mouse.move(...at(4, 0)); await page.mouse.down();
   await page.mouse.move(...at(12, 0)); await page.mouse.up();
   expect(await cells(page)).toEqual([['block', 4, 0]]);
   await expect(page.locator('#pan')).toHaveValue('0');
+  await page.locator('#level-title').fill('Renamed');
+  await page.locator('#level-title').press('Enter');
+  await page.locator('#undo').click();
+  await expect(page.locator('#level-title')).not.toHaveValue('Renamed');
+  expect(await cells(page)).toEqual([['block', 4, 0]]);
+  await page.locator('#undo').click();
+  expect(await cells(page)).toEqual([]);
+  await page.locator('#redo').click();
+  expect(await cells(page)).toEqual([['block', 4, 0]]);
+});
+
+test('undo restores deleted objects but never carries them into a new level', async ({ page }) => {
+  await seed(page, [piece('spike', 7), piece('block', 10)]);
+  await openEditor(page);
+  await page.locator('#delete-all').click();
+  await page.getByRole('button', { name: 'DELETE ALL OBJECTS', exact: true }).click();
+  expect(await cells(page)).toEqual([]);
+  await page.locator('#undo').click();
+  expect(await cells(page)).toEqual([['spike', 7, 0], ['block', 10, 0]]);
+  await page.locator('#editor-back').click();
+  await page.locator('#new-level').click();
+  await expect(page.locator('#undo')).toBeDisabled();
+  await expect(page.locator('#redo')).toBeDisabled();
+  expect(await cells(page)).toEqual([]);
 });
 
 test('SWIPE on: a fast native drag paints every cell on its path, saves once, and going back over it changes nothing', async ({ page }) => {
@@ -153,7 +177,7 @@ test('SWIPE erase keeps the selection it started with: undo brings it back, and 
   await expect(page.locator('#selection')).toContainText('SPIKE', { message: 'the selection from before the erase' });
 });
 
-test('SWIPE undo and redo: one step per stroke, the selection comes back, a new stroke drops the redo, another edit clears it', async ({ page }) => {
+test('SWIPE undo and redo: one step per stroke, the selection comes back, a move gets its own step', async ({ page }) => {
   await seed(page, [piece('spike', 20, 0)]);
   await openEditor(page);
   const at = await grid(page);
@@ -180,17 +204,19 @@ test('SWIPE undo and redo: one step per stroke, the selection comes back, a new 
   await page.mouse.move(...at(9, 3)); await page.mouse.down(); await page.mouse.move(...at(10, 3)); await page.mouse.up();
   await expect(page.locator('#redo')).toBeDisabled();
   await expect(page.locator('#undo')).toBeEnabled();
-  // another edit (a move) clears the history
+  const beforeMove = await cells(page);
   await page.locator('[data-action="up"]').click();
-  await expect(page.locator('#undo')).toBeDisabled();
+  expect(await cells(page)).not.toEqual(beforeMove);
   await expect(page.locator('#redo')).toBeDisabled();
+  await page.locator('#undo').click();
+  expect(await cells(page)).toEqual(beforeMove);
   // ERASE takes away what it passes over, and that is a stroke too
   await page.locator('#erase-tool').click();
   await page.mouse.move(...at(3.6, 0)); await page.mouse.down(); await page.mouse.move(...at(7.4, 0)); await page.mouse.up();
   expect(await cells(page, o => o.y === 0)).toEqual([['spike', 20, 0]]);
   await page.locator('#undo').click();
   expect(await cells(page, o => o.y === 0)).toHaveLength(5);
-  // off again: the history buttons go, and the tool goes back to a piece
+  // off again: history stays available and the tool goes back to a piece
   await page.locator('#swipe-tool').click();
   await expect(page.locator('#erase-tool')).toHaveCount(0);
   await expect(page.locator('#palette button[aria-pressed="true"]')).toHaveCount(1);
