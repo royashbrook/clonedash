@@ -191,6 +191,29 @@ for (const control of ['angle', 'canvas']) test(`a held ${control} arrow is one 
   expect(await read()).toBe(end);
 });
 
+test('a held numpad arrow moves the slider 40 ticks but costs one undo', async ({ page, browserName }) => {
+  test.skip(browserName !== 'chromium', 'CDP sets the physical code separately from the key');
+  await seed(page, [piece('block', 5, 2)]);
+  await openEditor(page);
+  await page.locator('#select-tool').click();
+  await page.mouse.click(...(await grid(page))(5, 2));
+  await page.locator('#angle').focus();
+  const cdp = await page.context().newCDPSession(page);
+  const pad = { key: 'ArrowRight', code: 'Numpad6', windowsVirtualKeyCode: 39, location: 3, isKeypad: true };
+  try {
+    for (let n = 0; n < 40; n++)
+      await cdp.send('Input.dispatchKeyEvent', { ...pad, type: 'rawKeyDown', autoRepeat: n > 0 });
+    expect((await stored(page)).draft.objects[0].rotation).toBe(40);
+    await cdp.send('Input.dispatchKeyEvent', { ...pad, type: 'keyUp' });
+  } finally {
+    await cdp.detach();
+  }
+  await page.locator('#undo').click();
+  expect((await stored(page)).draft.objects[0].rotation).toBe(0);
+  await page.locator('#redo').click();
+  expect((await stored(page)).draft.objects[0].rotation).toBe(40);
+});
+
 test('release or blur commits a held key even without another edit', async ({ page }) => {
   await seed(page, [piece('block', 5, 2)]);
   await openEditor(page);

@@ -958,7 +958,7 @@
     const input = e.target;
     if (mode === "editor" && !panel && input instanceof HTMLInputElement &&
         ["scale-x", "scale-y", "angle", "bounce"].includes(input.id) &&
-        ["ArrowLeft", "ArrowRight", "ArrowUp", "ArrowDown", "Home", "End", "PageUp", "PageDown"].includes(e.code))
+        ["ArrowLeft", "ArrowRight", "ArrowUp", "ArrowDown", "Home", "End", "PageUp", "PageDown"].includes(e.key))
       beginKeyEdit(input.id, e);
     if (
       e.target instanceof HTMLElement &&
