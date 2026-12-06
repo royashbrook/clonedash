@@ -97,6 +97,7 @@ export interface Piece {
   roofPass?: true; // blocks: a head hit bumps instead of crashing, like an R
   edges?: Edges; // outlined blocks only, which sides get the white line; absent means all four
   group?: number; // 1..99, what a trigger aims at; any piece but a trigger, absent means none
+  groups?: number[]; // two or more memberships, never combined with group
   target?: number; // triggers and the teleport ring: the group it works on; absent means it does nothing
   leader?: number; // advanced follow: source group, absent means the player
   axis?: "x" | "y"; // absent means both axes

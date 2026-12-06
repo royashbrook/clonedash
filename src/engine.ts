@@ -83,6 +83,9 @@ export const SOFT = ["plane", "pogo", "angle"];
 export const MAX_COINS = 10;
 export const TRIGGERS = ["move-trigger", "color-trigger", "teleport-trigger", "follow-trigger"];
 export const MAX_GROUP = 99;
+export function groupIds(o: Piece): readonly number[] {
+  return o.groups ?? (o.group === undefined ? [] : [o.group]);
+}
 export const MAX_TRIGGER_TIME = 30; // seconds, so every move and fade finishes inside a run
 // Boosters (#106): flat pads that fire on touch, no tap, each doing what one ring does (the
 // fields of that ring). docs/ramps-and-boosters.md rule 4.
@@ -295,10 +298,10 @@ export function effects(level: Level): { fx: RunEffects; level: Level } | null {
       triggers.push(i);
       if (o.type === "move-trigger" || o.type === "follow-trigger") moves = true;
     }
-    if (o.group !== undefined) {
-      const members = groups.get(o.group);
+    for (const id of groupIds(o)) {
+      const members = groups.get(id);
       if (members) members.push(i);
-      else groups.set(o.group, [i]);
+      else groups.set(id, [i]);
     }
   }
   if (!coinTotal && !triggers.length && !boosters.length && !teleports) return null;
@@ -369,7 +372,7 @@ export function destination(level: Level, target: number | undefined, groups?: M
   if (target === undefined) return null;
   const objects = level.objects,
     area = playArea(level),
-    members = groups ? (groups.get(target) ?? []) : objects.flatMap((o, i) => (o.group === target ? [i] : []));
+    members = groups ? (groups.get(target) ?? []) : objects.flatMap((o, i) => (groupIds(o).includes(target) ? [i] : []));
   let best = -1;
   for (const i of members) {
     const o = objects[i],
@@ -474,22 +477,24 @@ function bindFollow(s: GameState, fx: RunEffects, o: Piece) {
   const target = o.target!;
   const anchor = o.leader === undefined ? -1 : fx.groups.get(o.leader)?.[0];
   if (anchor === undefined) return;
-  const follows = fx.follows ??= new Map();
-  for (let id = o.leader; id !== undefined; id = follows.get(id)?.leader) {
-    if (id === target) return; // no feedback loops, including indirect ones
-  }
+  const follows = new Map(fx.follows);
   const p = anchor < 0 ? s : s.level.objects[anchor];
   follows.set(target, { leader: o.leader, anchor, axis: o.axis, x: p.x, y: p.y });
-  // Put parents first once at bind time. The frame loop then visits each bound group once.
+  // Any membership of an anchor can move it. Reject a cycle without replacing the last valid bindings.
   const ordered: NonNullable<RunEffects["follows"]> = new Map();
-  function visit(id: number) {
-    if (ordered.has(id)) return;
+  const visiting = new Set<number>();
+  function visit(id: number): boolean {
     const binding = follows.get(id);
-    if (!binding) return;
-    if (binding.leader !== undefined) visit(binding.leader);
+    if (!binding || ordered.has(id)) return true;
+    if (visiting.has(id)) return false;
+    visiting.add(id);
+    if (binding.anchor >= 0)
+      for (const parent of groupIds(s.level.objects[binding.anchor])) if (!visit(parent)) return false;
+    visiting.delete(id);
     ordered.set(id, binding);
+    return true;
   }
-  for (const id of follows.keys()) visit(id);
+  for (const id of follows.keys()) if (!visit(id)) return;
   fx.follows = ordered;
 }
 function followAll(s: GameState, fx: RunEffects, playerX?: number, playerY?: number) {
@@ -1132,6 +1137,10 @@ export function validateLevel(input: unknown): Level {
     const groupId = (v: unknown) => Number.isInteger(v) && (v as number) >= 1 && (v as number) <= MAX_GROUP;
     if (o.group !== undefined && (trigger || !groupId(o.group)))
       throw Error("Invalid group");
+    if (o.groups !== undefined && (trigger || o.group !== undefined || !Array.isArray(o.groups) ||
+        o.groups.length < 2 || o.groups.length > MAX_GROUP || !o.groups.every(groupId) ||
+        new Set(o.groups).size !== o.groups.length))
+      throw Error("Invalid group list");
     if (o.target !== undefined && ((!trigger && o.type !== "teleport-ring") || !groupId(o.target)))
       throw Error("Invalid trigger group");
     if (o.leader !== undefined && (o.type !== "follow-trigger" || !groupId(o.leader))) throw Error("Invalid follow source");

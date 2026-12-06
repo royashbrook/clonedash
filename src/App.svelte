@@ -25,6 +25,7 @@
     TRIGGERS,
     MAX_COINS,
     MAX_GROUP,
+    groupIds,
     MAX_TRIGGER_TIME,
     coinCount,
     axes,
@@ -1600,7 +1601,7 @@
             ? (group.length > 1 ? `${group.length} pieces. ` : "") +
               fits.map(([key, name, text]) => `${name} ${selection[key] ? "ON" : "OFF"}: ${text}.`).join(" ") +
               " "
-            : "") + "GROUP ID: give it a number so a trigger can move it or colour it.",
+            : "") + "GROUP IDS: list the groups this piece belongs to. A trigger targeting any of them can affect it.",
       [
         ...fits.map(([key, name, , fit]): Action => [
           `${name}: ${selection[key] ? "TURN OFF" : "TURN ON"}`,
@@ -1622,18 +1623,20 @@
       "object",
     );
   }
-  // GROUP ID (EDIT OBJECT): a whole number 1 to 99 on the selected pieces, blank or 0 for none.
-  // Triggers carry no group. Ids belong to this level only; copies keep theirs.
   function setGroup(input: HTMLInputElement) {
-    const n = input.value.trim() === "" ? 0 : Number(input.value);
-    if (!Number.isInteger(n) || n < 0 || n > MAX_GROUP) {
-      input.value = String(selection?.group ?? "");
-      toast(`A group id is a whole number from 1 to ${MAX_GROUP}. Leave it blank for none.`);
+    const list = input.value.trim();
+    const ids = list === "" || list === "0" ? [] : list.split(",").map(id => Number(id.trim()));
+    if (ids.length > MAX_GROUP || ids.some(id => !Number.isInteger(id) || id < 1 || id > MAX_GROUP) ||
+        new Set(ids).size !== ids.length) {
+      input.value = groupIds(selection).join(", ");
+      toast(`Use distinct numbers from 1 to ${MAX_GROUP}, separated by commas. Leave blank for none.`);
       return;
     }
     const next = changed((piece) => {
-      if (n) piece.group = n;
-      else delete piece.group;
+      delete piece.group;
+      delete piece.groups;
+      if (ids.length === 1) piece.group = ids[0];
+      else if (ids.length) piece.groups = [...ids];
     }, (o) => !TRIGGERS.includes(o.type));
     validateLevel(next);
     draft = next;
@@ -2465,7 +2468,7 @@
           : group.length > 1
           ? `${group.length} PIECES · MOVE, TURN, FLIP, COPY OR DELETE THEM TOGETHER`
           : selection
-          ? `${labelOf(selection.type)} · x ${selection.x.toFixed(2)} / y ${selection.y.toFixed(2)} · ${selection.rotation}° · ${axes(selection)[0] === axes(selection)[1] ? `×${axes(selection)[0].toFixed(2)}` : `${axes(selection)[0].toFixed(2)} × ${axes(selection)[1].toFixed(2)}`}${selection.type === "ring" ? (selection.dash ? (selection.flipsGravity ? " · ➤ DASH + GRAVITY" : " · ➤ DASH") : selection.flipsGravity ? (selection.boost ? " · ⇈ GRAVITY + BOUNCE" : " · ⇅ GRAVITY") : ` · ↑${selection.bounce ?? RING_BOUNCE}`) : selection.type === "drop-ring" ? " · ↓ DROP" : selection.type === "stop-ring" ? " · − STOP" : ""}${selection.edges ? ` · ${EDGE_NAMES.find(([v]) => v === selection.edges)?.[1]}` : ""}${OPTIONS.filter(([key, , , fit]) => selection[key] && fit(selection)).map(([, name]) => ` · ${name}`).join("")}${selection.group ? ` · GROUP ${selection.group}` : ""}${triggerText(selection)}`
+          ? `${labelOf(selection.type)} · x ${selection.x.toFixed(2)} / y ${selection.y.toFixed(2)} · ${selection.rotation}° · ${axes(selection)[0] === axes(selection)[1] ? `×${axes(selection)[0].toFixed(2)}` : `${axes(selection)[0].toFixed(2)} × ${axes(selection)[1].toFixed(2)}`}${selection.type === "ring" ? (selection.dash ? (selection.flipsGravity ? " · ➤ DASH + GRAVITY" : " · ➤ DASH") : selection.flipsGravity ? (selection.boost ? " · ⇈ GRAVITY + BOUNCE" : " · ⇅ GRAVITY") : ` · ↑${selection.bounce ?? RING_BOUNCE}`) : selection.type === "drop-ring" ? " · ↓ DROP" : selection.type === "stop-ring" ? " · − STOP" : ""}${selection.edges ? ` · ${EDGE_NAMES.find(([v]) => v === selection.edges)?.[1]}` : ""}${OPTIONS.filter(([key, , , fit]) => selection[key] && fit(selection)).map(([, name]) => ` · ${name}`).join("")}${groupIds(selection).length ? ` · GROUP ${groupIds(selection).join(", ")}` : ""}${triggerText(selection)}`
           : tool === "select"
             ? "Tap an object to select it."
             : tool === "multi"
@@ -2589,14 +2592,11 @@
                   onchange={(e) => setTouch("multi", e.currentTarget.checked)}
                 />MULTI: fires every time you touch it again</label
               >{/if}{:else}<label
-              >Group id (1–{MAX_GROUP}, blank for none)<input
+              >Group IDs (1–{MAX_GROUP}, separated by commas)<input
                 id="group-id"
-                type="number"
-                inputmode="numeric"
-                min="0"
-                max={MAX_GROUP}
-                step="1"
-                value={selection.group ?? ""}
+                type="text"
+                placeholder="e.g. 1, 3, 7"
+                value={groupIds(selection).join(", ")}
                 onchange={(e) => setGroup(e.currentTarget)}
               /></label
             >{/if}

@@ -174,8 +174,16 @@ test('EDIT OBJECT gives a piece a group id, and blank takes it away', async ({ p
   await sheet.getByRole('button', { name: 'DONE' }).click();
   await expect(page.locator('#selection')).toContainText('GROUP 3');
   await page.locator('#edit-object').click();
+  await sheet.locator('#group-id').fill('1, 3, 99'); await sheet.locator('#group-id').dispatchEvent('change');
+  expect((await stored(page)).draft.objects[0]).toEqual(piece('block', 5, 0, { groups: [1, 3, 99] }));
+  await sheet.getByRole('button', { name: 'DONE' }).click();
+  await expect(page.locator('#selection')).toContainText('GROUP 1, 3, 99');
+  await page.locator('#edit-object').click();
+  await expect(sheet.locator('#group-id')).toHaveValue('1, 3, 99');
+  await sheet.locator('#group-id').fill('1, 1'); await sheet.locator('#group-id').dispatchEvent('change');
+  await expect(sheet.locator('#group-id')).toHaveValue('1, 3, 99');
   await sheet.locator('#group-id').fill(''); await sheet.locator('#group-id').dispatchEvent('change');
-  expect('group' in (await stored(page)).draft.objects[0]).toBe(false);
+  expect((await stored(page)).draft.objects[0]).toEqual(piece('block', 5, 0));
 });
 
 test('a move trigger visibly lifts a grouped block out of the path during a run', async ({ page }) => {

@@ -591,7 +591,7 @@ export function render(
       }
       // what EDIT OBJECT changed, marked in the editor only: NT no touch, H hidden, W wall pass,
       // R roof pass, G and its group id
-      const marks = [o.noTouch && "NT", o.hidden && "H", o.wallPass && "W", o.roofPass && "R", o.group && `G${o.group}`].filter(Boolean);
+      const marks = [o.noTouch && "NT", o.hidden && "H", o.wallPass && "W", o.roofPass && "R", o.group && `G${o.group}`, editing && o.groups && `G${o.groups.join(",")}`].filter(Boolean);
       if (editing && marks.length) {
         const b = bounds(o);
         ctx.globalAlpha = 1;
