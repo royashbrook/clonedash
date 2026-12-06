@@ -27,6 +27,18 @@ export function withOpacity(rgb: string, percent: number): string {
   return alpha >= 255 ? rgb : rgb + alpha.toString(16).padStart(2, "0");
 }
 
+// Source-over in straight RGBA; keep the existing palette/share format, not a stack per pixel.
+export function paintOver(top: string, base: string): string {
+  if (!base || top.length !== 9) return top;
+  const a = alphaOf(top), b = alphaOf(base) * (1 - a / 255), total = a + b;
+  const hex = (n: number) => Math.round(n).toString(16).padStart(2, "0");
+  let rgb = "#";
+  for (const i of [1, 3, 5]) {
+    rgb += hex((parseInt(top.slice(i, i + 2), 16) * a + parseInt(base.slice(i, i + 2), 16) * b) / total);
+  }
+  return Math.round(total) === 255 ? rgb : rgb + hex(total);
+}
+
 export interface Skin {
   name: string;
   width: number;

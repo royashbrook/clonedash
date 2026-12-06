@@ -20,6 +20,7 @@
     hitbox,
     isBlank,
     lineCells,
+    paintOver,
     paintThumb,
     resizeCells,
     saveSkin,
@@ -106,8 +107,25 @@
     cells = $state.raw<string[]>([]),
     tool = $state<"pencil" | "eraser" | "fill">("pencil"),
     colour = $state(COLOURS[0][0]), // what the pencil and fill draw: #rrggbb, #rrggbbaa or "" for empty
-    opacity = $state(100), // the opacity bar, in percent; it never touches the eraser or empty
-    dirty = $state(false);
+    opacity = $state(100); // the opacity bar, in percent; it never touches the eraser or empty
+  type Picture = { cells: string[]; width: number; height: number; name: string };
+  const picture = (): Picture => ({ cells, width, height, name });
+  let saved = $state.raw<Picture | null>(null), history = $state.raw<Picture[]>([]);
+  const dirty = $derived(saved !== null && (cells !== saved.cells || name !== saved.name));
+  let renameStarted = false;
+  function remember(before: Picture) {
+    history = [...history.slice(-31), before];
+  }
+  function undo() {
+    endStroke();
+    const before = history.at(-1);
+    if (!before) return;
+    history = history.slice(0, -1);
+    if (width !== before.width || height !== before.height) origin = null;
+    ({ cells, width, height, name } = before);
+    changed = 0;
+    say("Undone.");
+  }
   let message = $state(""),
     failed = $state(false);
   let grid = $state<HTMLCanvasElement>(),
@@ -129,6 +147,7 @@
     pointer: number;
     last: [number, number] | null;
     seen: Set<number>;
+    before: Picture;
   } | null = null;
 
   const draft = $derived.by(() => {
@@ -179,7 +198,9 @@
     height = skin?.height ?? 8;
     cells = skin ? toCells(skin) : [...STARTER];
     tool = "pencil";
-    dirty = false;
+    saved = picture();
+    history = [];
+    renameStarted = false;
     say("");
     view = "edit";
   }
@@ -190,7 +211,6 @@
       return;
     }
     confirm("Leave without saving?", "Your changes to this skin will be lost.", "LEAVE", () => {
-      dirty = false;
       view = "list";
       say("");
     });
@@ -220,26 +240,33 @@
     ) {
       if (was !== null && id !== was) say("Saved as a new skin (the old one was deleted in another tab).");
       editingId = id;
-      dirty = false;
+      saved = picture();
     }
   }
 
   // ---- painting ----
   function set(indices: number[], to: string) {
-    if (to && !used.has(to) && used.size >= MAX_COLOURS) {
-      say(`${MAX_COLOURS} colours is the most a skin can have. Erase one colour first.`, true);
-      return 0;
-    }
     const next = [...cells];
     let count = 0;
-    for (const i of indices)
-      if (next[i] !== to) {
-        next[i] = to;
+    for (const i of indices) {
+      const result = paintOver(to, cells[i]);
+      if (cells[i] !== result) {
+        next[i] = result;
         count++;
       }
+    }
     if (count) {
+      if (new Set(next.filter(Boolean)).size > MAX_COLOURS) {
+        if (stroke) {
+          cells = stroke.before.cells;
+          endStroke();
+          changed = 0;
+        }
+        say(`${MAX_COLOURS} colours is the most a skin can have. Erase one colour first.`, true);
+        return 0;
+      }
+      if (!stroke) remember(picture());
       cells = next;
-      dirty = true;
     }
     return count;
   }
@@ -253,10 +280,14 @@
       stroke.seen.add(i);
       fresh.push(i);
     }
-    if (fresh.length) changed += set(fresh, ink());
+    if (fresh.length) {
+      const painted = set(fresh, ink());
+      changed += painted;
+    }
   }
   function endStroke() {
     if (!stroke) return;
+    if (cells !== stroke.before.cells) remember(stroke.before);
     if (grid?.hasPointerCapture?.(stroke.pointer)) grid.releasePointerCapture(stroke.pointer);
     stroke = null;
   }
@@ -279,7 +310,8 @@
       return; // the tap that opens an area never inks it
     }
     if (tool === "fill") {
-      changed = set(fillCells(cells, width, height, at[0], at[1], colour), colour);
+      const result = paintOver(colour, cells[at[1] * width + at[0]]);
+      changed = set(fillCells(cells, width, height, at[0], at[1], result), colour);
       return;
     }
     try {
@@ -287,7 +319,7 @@
     } catch {
       /* a pointer the browser no longer tracks: the stroke still ends on its up or cancel */
     }
-    stroke = { pointer: e.pointerId, last: at, seen: new Set() };
+    stroke = { pointer: e.pointerId, last: at, seen: new Set(), before: picture() };
     changed = 0;
     paint([at]);
   }
@@ -303,6 +335,7 @@
         continue;
       }
       paint(stroke.last ? lineCells(...stroke.last, ...at) : [at]);
+      if (!stroke) return; // a seventeenth colour cancelled this entire stroke
       stroke.last = at;
     }
   }
@@ -333,11 +366,11 @@
     if (w === width && h === height) return;
     const apply = () => {
       endStroke();
+      remember(picture());
       origin = null;
       cells = resizeCells(cells, width, height, w, h);
       width = w;
       height = h;
-      dirty = true;
     };
     if (dropsPixels(cells, width, w, h))
       confirm("Make it smaller?", "Some of your drawing is outside the new size and will be cut off.", "CUT IT OFF", apply);
@@ -562,8 +595,13 @@
         ><span class="sr">Skin name</span><input
           id="skin-name"
           maxlength={MAX_NAME}
-          bind:value={name}
-          oninput={() => (dirty = true)}
+          value={name}
+          onfocus={() => (renameStarted = false)}
+          oninput={(e) => {
+            if (!renameStarted) remember(picture());
+            renameStarted = true;
+            name = e.currentTarget.value;
+          }}
           spellcheck="false"
           autocomplete="off"
         /></label
@@ -603,6 +641,7 @@
               aria-pressed={tool === id}
               onclick={() => (tool = id)}>{label}</button
             >{/each}<button id="clear-skin" onclick={clear}>CLEAR</button>
+          <button id="undo-skin" onclick={undo} disabled={!history.length}>UNDO</button>
         </div>
         <div class="palette" role="group" aria-label="Colours">
           <!-- a swatch shows the colour it draws: the fixed ones at the bar's opacity, a custom one

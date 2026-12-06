@@ -13,6 +13,7 @@
     SPEEDS,
     MAX_LENGTH,
     MAX_HEIGHT,
+    TEXT_LIMIT,
     SCALABLE,
     TURNABLE,
     PADS,
@@ -25,6 +26,7 @@
     TRIGGERS,
     MAX_COINS,
     MAX_GROUP,
+    groupIds,
     MAX_TRIGGER_TIME,
     coinCount,
     axes,
@@ -82,7 +84,7 @@
   } from "./skin.ts";
   import { pinchStart, pinchTransform, type Pinch } from "./gesture.ts";
   import { duplicateGroup, inBox, transformGroup } from "./group.ts";
-  import { cellsAlong, eraseAlong, paintCell, StrokeHistory, type Step } from "./swipe.ts";
+  import { cellsAlong, eraseAlong, paintCell, EditHistory, type Step } from "./swipe.ts";
   import type {
     Edges,
     Level,
@@ -177,6 +179,7 @@
       ["gray-pad", "▬ GRAY · STOP"],
     ],
     coins: [["coin", "● COIN"]],
+    decor: [["text", "Aa TEXT"]],
     // invisible in play; each fires once when you pass it and works on one group id
     triggers: [
       ["move-trigger", "⇄ MOVE"],
@@ -299,7 +302,7 @@
   let pinch: Pinch | null = null;
   // SWIPE (#106, docs/ramps-and-boosters.md rule 6): off at first, and off the editor is as it
   // was. On, one finger paints the chosen piece, or with ERASE removes pieces, along its path
-  // (src/swipe.ts). A stroke is saved once, when it ends, as one step of a strokes-only history.
+  // (src/swipe.ts). A stroke is saved once, when it ends, as one edit.
   let swipe = $state(false),
     canUndo = $state(false),
     canRedo = $state(false);
@@ -314,7 +317,8 @@
     said: Set<string>;
     visited: Set<string>;
   } | null = null;
-  const strokes = new StrokeHistory();
+  const edits = new EditHistory();
+  let sliding: { id: string; key?: string; before: Level; group: number[] } | null = null;
   let portrait = $state(false),
     paused = false,
     testing = $state(false), // a run over the editor grid, palette still up (TRY)
@@ -495,6 +499,7 @@
     current = COURSE_ORDER.find((i) => save.best[i] !== 100) ?? COURSE_ORDER[0];
   }
   function setMode(next: Screen) {
+    endSlider();
     endStroke();
     mode = next;
     testing = false;
@@ -872,6 +877,7 @@
     else if (paused && (!panel || (turned && panel.title === "Paused"))) pause();
   }
   function interrupt() {
+    endSlider();
     endStroke(); // the window lost focus or the page went away: the stroke ends (rule 6d)
     pause();
     run.interrupt();
@@ -949,6 +955,11 @@
     press();
   }
   function keydown(e: KeyboardEvent) {
+    const input = e.target;
+    if (mode === "editor" && !panel && input instanceof HTMLInputElement &&
+        ["scale-x", "scale-y", "angle", "bounce"].includes(input.id) &&
+        ["ArrowLeft", "ArrowRight", "ArrowUp", "ArrowDown", "Home", "End", "PageUp", "PageDown"].includes(e.key))
+      beginKeyEdit(input.id, e);
     if (
       e.target instanceof HTMLElement &&
       ["INPUT", "SELECT", "TEXTAREA"].includes(e.target.tagName)
@@ -972,7 +983,8 @@
       const key = keys[e.code];
       if (key) {
         e.preventDefault();
-        adjust(key);
+        beginKeyEdit("nudge", e);
+        adjust(key, "nudge");
       }
       if (e.code === "Delete" || e.code === "Backspace") {
         e.preventDefault();
@@ -1109,20 +1121,40 @@
     if (live()) snapshot();
     raf = requestAnimationFrame(frame);
   }
-  // Every edit saves through here. Any edit but a stroke, an undo or a redo clears the strokes
-  // history, so an older stroke can never undo it (rule 6e).
-  function saveDraft(stroked = false) {
-    if (!stroked) strokes.clear();
-    canUndo = strokes.done.length > 0;
-    canRedo = strokes.undone.length > 0;
+  // The browser sends change on each repeated range keydown, not just on release.
+  function beginKeyEdit(id: string, e: KeyboardEvent) {
+    if (e.repeat && sliding?.id === id && sliding.key === e.code) return;
+    endSlider();
+    sliding = { id, key: e.code, before: save.draft, group: [...group] };
+  }
+  function endSlider(id?: string) {
+    if (!sliding || (id !== undefined && sliding.id !== id)) return;
+    edits.push({ before: sliding.before, after: save.draft, groupBefore: sliding.group, groupAfter: sliding.group });
+    sliding = null;
+    canUndo = edits.done.length > 0;
+    canRedo = edits.undone.length > 0;
+  }
+  function finishRange(event: Event) {
+    if (event.type === "change" && sliding?.key) return;
+    endSlider((event.currentTarget as HTMLInputElement).id);
+  }
+  function saveDraft(previousSelection: number[] | null = group, sliderId?: string) {
+    if (sliding && (sliding.id !== sliderId || sliding.group.length !== group.length ||
+      sliding.group.some((n, i) => n !== group[i]))) endSlider();
+    const before = save.draft;
     try {
       storeDraft(save, draft);
+      if (sliderId) sliding ??= { id: sliderId, before, group: [...group] };
+      else if (previousSelection !== null)
+        edits.push({ before, after: save.draft, groupBefore: [...previousSelection], groupAfter: [...group] });
       persist();
     } catch {
       toast(
         "Keep objects inside the trail, after the start and before the finish.",
       );
     }
+    canUndo = edits.done.length > 0;
+    canRedo = !sliding && edits.undone.length > 0;
     draft = { ...draft, objects: [...draft.objects] };
     if (testing) run = new Run(draft); // an edit mid-run starts the run over on the new trail
   }
@@ -1139,10 +1171,11 @@
     draft = next;
     saveDraft();
   }
-  // another level in the editor: the strokes history was for the old one
+  // A new or imported level must never inherit the previous level's undo.
   function forget() {
+    sliding = null;
     endStroke();
-    strokes.clear();
+    edits.clear();
     canUndo = canRedo = false;
   }
   const painting = () => swipe && tool !== "select" && tool !== "multi";
@@ -1237,18 +1270,13 @@
       return;
     }
     group = tool === "erase" || st.placed < 0 ? [] : [st.placed];
-    strokes.push({
-      before: st.before,
-      after: structuredClone(draft.objects),
-      groupBefore: st.group,
-      groupAfter: [...group],
-    });
-    saveDraft(true);
+    saveDraft(st.group);
   }
   // a turn ends every editor gesture where it stands (docs/portrait.md rule 3): a stroke keeps what
   // it painted before the turn, a pinch keeps and saves its last good shape, a box sweep is dropped,
   // and no finger from before the turn counts again until it comes down fresh
   function letGo() {
+    endSlider();
     endStroke();
     if (pinch) {
       pinch = null;
@@ -1264,26 +1292,28 @@
     fingers.clear();
   }
   function stepTo(step: Step | null, side: "before" | "after") {
-    if (step) {
-      const next = { ...draft, objects: structuredClone(step[side]) };
-      try {
-        validateLevel(next);
-        draft = next;
-        group = [...(side === "before" ? step.groupBefore : step.groupAfter)];
-      } catch {
-        strokes.clear();
-      }
-    } else if (!strokes.done.length && !strokes.undone.length)
-      toast("Something else changed since that swipe, so it cannot be undone.");
-    saveDraft(true);
+    if (!step) {
+      canUndo = edits.done.length > 0;
+      canRedo = edits.undone.length > 0;
+      toast("That edit is no longer available.");
+      return;
+    }
+    draft = structuredClone(step[side]);
+    group = [...(side === "before" ? step.groupBefore : step.groupAfter)];
+    const m = draft.offMap ? BUILD_MARGIN : 0;
+    pan = Math.max(-m, Math.min(pan, draft.length - 8 + m));
+    panY = Math.max(-m, Math.min(panY, levelHeight(draft) - 7 + (m ? m + 1 : 0)));
+    saveDraft(null);
   }
   function undo() {
+    endSlider();
     endStroke();
-    stepTo(strokes.undo(draft.objects), "before");
+    stepTo(edits.undo(save.draft), "before");
   }
   function redo() {
+    endSlider();
     endStroke();
-    stepTo(strokes.redo(draft.objects), "after");
+    stepTo(edits.redo(save.draft), "after");
   }
   function openEditor() {
     closeSheet();
@@ -1473,9 +1503,10 @@
       );
       return;
     }
+    const previous = [...group];
     draft.objects.push(piece);
     select(draft.objects.length - 1);
-    saveDraft();
+    saveDraft(previous);
   }
   function changed(change: (o: Piece) => void, fits = (o: Piece) => true) {
     return {
@@ -1488,7 +1519,7 @@
       }),
     };
   }
-  function adjust(action: Transform) {
+  function adjust(action: Transform, gesture?: string) {
     if (selected < 0) return;
     // one piece turns in its own place; a group turns as one shape
     const moved =
@@ -1517,7 +1548,7 @@
       return;
     }
     draft = next;
-    saveDraft();
+    saveDraft(group, gesture);
   }
   // The WIDTH and HEIGHT sliders (#117): each changes its own axis. A single-scale piece is
   // converted (resized) only when its value really changes, and 1 by 1 is stored as no field.
@@ -1541,7 +1572,7 @@
       return;
     }
     draft = next;
-    saveDraft();
+    saveDraft(group, axis === 0 ? "scale-x" : "scale-y");
   }
   // The Angle slider: any whole degree for blocks, spikes and ramps. The quarter-turn buttons
   // keep working on top of it (they add 90 to whatever angle is set).
@@ -1564,7 +1595,7 @@
       return;
     }
     draft = next;
-    saveDraft();
+    saveDraft(group, "angle");
   }
   // The ring controls: colour and bounce height. The defaults are stored as "no field".
   function setRing(change: Pick<Piece, "color" | "bounce">) {
@@ -1580,6 +1611,18 @@
       }
     }, (o) => RINGS.includes(o.type) && (change.bounce === undefined || (o.type === "ring" && !(o.flipsGravity || o.dash))));
     validateLevel(next);
+    draft = next;
+    saveDraft(group, change.bounce === undefined ? undefined : "bounce");
+  }
+  function setText(edit: Pick<Piece, "text" | "lettering">, field: HTMLInputElement | HTMLSelectElement) {
+    const next = changed((piece) => Object.assign(piece, edit), (o) => o.type === "text");
+    try {
+      validateLevel(next);
+    } catch (err) {
+      field.value = field instanceof HTMLInputElement ? selection.text ?? "" : selection.lettering ?? "plain";
+      toast(err instanceof Error ? err.message : "Invalid lettering.");
+      return;
+    }
     draft = next;
     saveDraft();
   }
@@ -1609,7 +1652,7 @@
             ? (group.length > 1 ? `${group.length} pieces. ` : "") +
               fits.map(([key, name, text]) => `${name} ${selection[key] ? "ON" : "OFF"}: ${text}.`).join(" ") +
               " "
-            : "") + "GROUP ID: give it a number so a trigger can move it or colour it.",
+            : "") + "GROUP IDS: list the groups this piece belongs to. A trigger targeting any of them can affect it.",
       [
         ...fits.map(([key, name, , fit]): Action => [
           `${name}: ${selection[key] ? "TURN OFF" : "TURN ON"}`,
@@ -1631,18 +1674,20 @@
       "object",
     );
   }
-  // GROUP ID (EDIT OBJECT): a whole number 1 to 99 on the selected pieces, blank or 0 for none.
-  // Triggers carry no group. Ids belong to this level only; copies keep theirs.
   function setGroup(input: HTMLInputElement) {
-    const n = input.value.trim() === "" ? 0 : Number(input.value);
-    if (!Number.isInteger(n) || n < 0 || n > MAX_GROUP) {
-      input.value = String(selection?.group ?? "");
-      toast(`A group id is a whole number from 1 to ${MAX_GROUP}. Leave it blank for none.`);
+    const list = input.value.trim();
+    const ids = list === "" || list === "0" ? [] : list.split(",").map(id => Number(id.trim()));
+    if (ids.length > MAX_GROUP || ids.some(id => !Number.isInteger(id) || id < 1 || id > MAX_GROUP) ||
+        new Set(ids).size !== ids.length) {
+      input.value = groupIds(selection).join(", ");
+      toast(`Use each number only once, from 1 to ${MAX_GROUP}. Separate them with commas, or leave blank for none.`);
       return;
     }
     const next = changed((piece) => {
-      if (n) piece.group = n;
-      else delete piece.group;
+      delete piece.group;
+      delete piece.groups;
+      if (ids.length === 1) piece.group = ids[0];
+      else if (ids.length) piece.groups = [...ids];
     }, (o) => !TRIGGERS.includes(o.type));
     validateLevel(next);
     draft = next;
@@ -1763,17 +1808,19 @@
   }
   function deleteSelected() {
     if (selected < 0) return;
+    const previous = [...group];
     draft.objects = draft.objects.filter((_, i) => !group.includes(i));
     select(-1);
-    saveDraft();
+    saveDraft(previous);
   }
   function duplicate() {
     try {
       const copies =
         group.length > 1 ? duplicateGroup(draft, group) : [duplicateObject(draft, selected)];
+      const previous = [...group];
       draft.objects.push(...copies);
       group = copies.map((_, i) => draft.objects.length - copies.length + i);
-      saveDraft();
+      saveDraft(previous);
     } catch (error) {
       toast(error instanceof Error ? error.message : "Cannot copy object.");
     }
@@ -1782,15 +1829,16 @@
     if (draft.objects.length)
       void sheet(
         "Delete all objects?",
-        `Remove all ${draft.objects.length} objects from this draft? This cannot be undone. Your completed trails will stay.`,
+        `Remove all ${draft.objects.length} objects from this draft? You can undo this edit. Your completed trails will stay.`,
         [
           ["CANCEL", closeSheet, true],
           [
             "DELETE ALL OBJECTS",
             () => {
+              const previous = [...group];
               draft.objects = [];
               select(-1);
-              saveDraft();
+              saveDraft(previous);
               closeSheet();
             },
           ],
@@ -1959,6 +2007,7 @@
     window.addEventListener(
       "keyup",
       (e) => {
+        if (sliding?.key === e.code) endSlider();
         if (e.code === "Space" || e.code === "ArrowUp") run.release();
       },
       { signal },
@@ -2330,9 +2379,9 @@
           id="erase-tool"
           aria-pressed={tool === "erase"}
           onclick={() => (tool = "erase")}>ERASE</button
-        ><button id="undo" disabled={!canUndo} onclick={undo}>UNDO</button
+        >{/if}<button id="undo" disabled={!canUndo} onclick={undo}>UNDO</button
         ><button id="redo" disabled={!canRedo} onclick={redo}>REDO</button
-        >{/if}<button id="duplicate-object" disabled={!selection} onclick={duplicate}
+        ><button id="duplicate-object" disabled={!selection} onclick={duplicate}
         >COPY + PASTE</button
       ><button id="edit-object" disabled={!selection} onclick={editObject}
         >EDIT OBJECT</button
@@ -2373,6 +2422,8 @@
       ><label
         >Width <input
           id="scale-x"
+          onpointerdown={finishRange}
+          onchange={finishRange} onblur={finishRange} onpointercancel={finishRange}
           type="range"
           min="0.25"
           max="4"
@@ -2385,6 +2436,8 @@
       ><label
         >Height <input
           id="scale-y"
+          onpointerdown={finishRange}
+          onchange={finishRange} onblur={finishRange} onpointercancel={finishRange}
           type="range"
           min="0.25"
           max="4"
@@ -2397,6 +2450,8 @@
       ><label
         >Angle <input
           id="angle"
+          onpointerdown={finishRange}
+          onchange={finishRange} onblur={finishRange} onpointercancel={finishRange}
           type="range"
           min="0"
           max="359"
@@ -2419,6 +2474,8 @@
       ><label
         >Bounce <input
           id="bounce"
+          onpointerdown={finishRange}
+          onchange={finishRange} onblur={finishRange} onpointercancel={finishRange}
           type="range"
           min="0.25"
           max="10"
@@ -2471,7 +2528,7 @@
           : group.length > 1
           ? `${group.length} PIECES · MOVE, TURN, FLIP, COPY OR DELETE THEM TOGETHER`
           : selection
-          ? `${labelOf(selection.type)} · x ${selection.x.toFixed(2)} / y ${selection.y.toFixed(2)} · ${selection.rotation}° · ${axes(selection)[0] === axes(selection)[1] ? `×${axes(selection)[0].toFixed(2)}` : `${axes(selection)[0].toFixed(2)} × ${axes(selection)[1].toFixed(2)}`}${selection.type === "ring" ? (selection.dash ? (selection.flipsGravity ? " · ➤ DASH + GRAVITY" : " · ➤ DASH") : selection.flipsGravity ? (selection.boost ? " · ⇈ GRAVITY + BOUNCE" : " · ⇅ GRAVITY") : ` · ↑${selection.bounce ?? RING_BOUNCE}`) : selection.type === "drop-ring" ? " · ↓ DROP" : selection.type === "stop-ring" ? " · − STOP" : ""}${selection.edges ? ` · ${EDGE_NAMES.find(([v]) => v === selection.edges)?.[1]}` : ""}${OPTIONS.filter(([key, , , fit]) => selection[key] && fit(selection)).map(([, name]) => ` · ${name}`).join("")}${selection.group ? ` · GROUP ${selection.group}` : ""}${triggerText(selection)}`
+          ? `${labelOf(selection.type)} · x ${selection.x.toFixed(2)} / y ${selection.y.toFixed(2)} · ${selection.rotation}° · ${axes(selection)[0] === axes(selection)[1] ? `×${axes(selection)[0].toFixed(2)}` : `${axes(selection)[0].toFixed(2)} × ${axes(selection)[1].toFixed(2)}`}${selection.type === "ring" ? (selection.dash ? (selection.flipsGravity ? " · ➤ DASH + GRAVITY" : " · ➤ DASH") : selection.flipsGravity ? (selection.boost ? " · ⇈ GRAVITY + BOUNCE" : " · ⇅ GRAVITY") : ` · ↑${selection.bounce ?? RING_BOUNCE}`) : selection.type === "drop-ring" ? " · ↓ DROP" : selection.type === "stop-ring" ? " · − STOP" : ""}${selection.edges ? ` · ${EDGE_NAMES.find(([v]) => v === selection.edges)?.[1]}` : ""}${OPTIONS.filter(([key, , , fit]) => selection[key] && fit(selection)).map(([, name]) => ` · ${name}`).join("")}${groupIds(selection).length ? ` · GROUP ${groupIds(selection).join(", ")}` : ""}${triggerText(selection)}`
           : tool === "select"
             ? "Tap an object to select it."
             : tool === "multi"
@@ -2511,6 +2568,12 @@
     {#if panel}<h2 id="sheet-title">{panel.title}</h2>
       {#if panel.text}<p>{panel.text}</p>{/if}
       {#if panel.extra === "object" && selection}<div class="object-settings">
+          {#if selection.type === "text"}
+            <label>Text<input maxlength={TEXT_LIMIT} value={selection.text} onchange={(e) => setText({text:e.currentTarget.value}, e.currentTarget)} /></label>
+            <label>Lettering<select value={selection.lettering ?? "plain"} onchange={(e) => setText({lettering:e.currentTarget.value as Piece["lettering"]}, e.currentTarget)}>
+              <option value="plain">Plain</option><option value="cursive">Cursive</option><option value="dots">Dots</option>
+            </select></label>
+          {/if}
           {#if selection.type === "teleport-ring"}<label
               >Group id it sends you to<input
                 id="ring-target"
@@ -2595,14 +2658,11 @@
                   onchange={(e) => setTouch("multi", e.currentTarget.checked)}
                 />MULTI: fires every time you touch it again</label
               >{/if}{:else}<label
-              >Group id (1–{MAX_GROUP}, blank for none)<input
+              >Group IDs (1–{MAX_GROUP}, separated by commas)<input
                 id="group-id"
-                type="number"
-                inputmode="numeric"
-                min="0"
-                max={MAX_GROUP}
-                step="1"
-                value={selection.group ?? ""}
+                type="text"
+                placeholder="e.g. 1, 3, 7"
+                value={groupIds(selection).join(", ")}
                 onchange={(e) => setGroup(e.currentTarget)}
               /></label
             >{/if}

@@ -8,6 +8,8 @@ Square: tap / Space to jump; hold to jump again on landing. Plane: hold to rise,
 
 Editor: choose Blocks, Spikes, Portals or Gravity, then tap the grid to place. SELECT picks an existing object. COPY + PASTE duplicates the selection into free space to its right, preserving rotation and flips. DELETE removes the selection; DELETE ALL asks for confirmation before clearing only the draft's objects, not its name, length or completed trails. Move with the arrows in 1, 1/2, or 1/20-block steps; rotate either direction, flip either axis, and scroll the timeline. TEST plays the draft and returns to the same editor. Draft and best scores stay on this device. Storage failures never prevent play and are surfaced.
 
+Level signs: choose **Decor → Text**, then tap the board. Select **Edit Object** to write a line (up to 32 characters) and pick plain, cursive or dotted lettering. Signs start with **No Touch** on, so you can run through the words.
+
 ## Develop
 
 The [release-stack migration](docs/migration.md) records the Svelte/TypeScript/Vite boundary and preservation checks. [Level sharing](docs/level-sharing.md) documents the separately tested portable-level format and import limits.

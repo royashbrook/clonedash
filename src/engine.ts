@@ -83,6 +83,9 @@ export const SOFT = ["plane", "pogo", "angle"];
 export const MAX_COINS = 10;
 export const TRIGGERS = ["move-trigger", "color-trigger", "teleport-trigger", "follow-trigger"];
 export const MAX_GROUP = 99;
+export function groupIds(o: Piece): readonly number[] {
+  return o.groups ?? (o.group === undefined ? [] : [o.group]);
+}
 export const MAX_TRIGGER_TIME = 30; // seconds, so every move and fade finishes inside a run
 // Boosters (#106): flat pads that fire on touch, no tap, each doing what one ring does (the
 // fields of that ring). docs/ramps-and-boosters.md rule 4.
@@ -111,7 +114,8 @@ type Effect = Pick<Piece, "bounce" | "flipsGravity" | "boost"> & { drop?: true; 
 // the game refuses them as pieces it does not know instead of reading them as plain rings.
 export const RINGS = ["ring", "drop-ring", "stop-ring", "teleport-ring"];
 const RING_EFFECTS: Record<string, Effect> = { "drop-ring": { drop: true }, "stop-ring": { stop: true } };
-export const TYPES = [...BLOCKS, ...ZONES, ...SPIKES, ...PORTALS, ...SLOPES, "ring", "coin", ...TRIGGERS, ...PADS, "drop-ring", "stop-ring", "teleport-ring"];
+export const TYPES = [...BLOCKS, ...ZONES, ...SPIKES, ...PORTALS, ...SLOPES, "ring", "coin", "text", ...TRIGGERS, ...PADS, "drop-ring", "stop-ring", "teleport-ring"];
+export const TEXT_LIMIT = 32;
 // Ids that were renamed after they had been stored. validateLevel accepts the old id and returns
 // the new one, so an old save, share code or link still loads; nothing writes the old id again.
 export const LEGACY_TYPES: Partial<Record<string, ObjectType>> = {
@@ -166,14 +170,14 @@ export const dashClimb = (o: Piece) => {
   return Math.tan((Math.max(-DASH_LIMIT, Math.min(DASH_LIMIT, ahead)) * Math.PI) / 180);
 };
 export function object(type: ObjectType, x: number, y = 0): Piece {
-  return { type, x, y, rotation: 0, flipX: false, flipY: false };
+  return { type, x, y, rotation: 0, flipX: false, flipY: false, ...(type === "text" ? { text: "Text", noTouch: true as const } : {}) };
 }
 // A piece's unturned footprint; it turns and flips about the middle of this box.
 export function pieceSize(o: Piece) {
   const portal = PORTALS.includes(o.type),
     scale = o.type === "small" ? 2 / 3 : o.type === "quarter" ? 0.25 : 1;
   return {
-    w: portal ? 0.6 : scale,
+    w: o.type === "text" ? Math.max(1, (o.text?.length ?? 0) * 0.5) : portal ? 0.6 : scale,
     h: portal ? 2.5 : o.type === "half" ? 0.5 : scale,
   };
 }
@@ -295,10 +299,10 @@ export function effects(level: Level): { fx: RunEffects; level: Level } | null {
       triggers.push(i);
       if (o.type === "move-trigger" || o.type === "follow-trigger") moves = true;
     }
-    if (o.group !== undefined) {
-      const members = groups.get(o.group);
+    for (const id of groupIds(o)) {
+      const members = groups.get(id);
       if (members) members.push(i);
-      else groups.set(o.group, [i]);
+      else groups.set(id, [i]);
     }
   }
   if (!coinTotal && !triggers.length && !boosters.length && !teleports) return null;
@@ -369,7 +373,7 @@ export function destination(level: Level, target: number | undefined, groups?: M
   if (target === undefined) return null;
   const objects = level.objects,
     area = playArea(level),
-    members = groups ? (groups.get(target) ?? []) : objects.flatMap((o, i) => (o.group === target ? [i] : []));
+    members = groups ? (groups.get(target) ?? []) : objects.flatMap((o, i) => (groupIds(o).includes(target) ? [i] : []));
   let best = -1;
   for (const i of members) {
     const o = objects[i],
@@ -474,22 +478,24 @@ function bindFollow(s: GameState, fx: RunEffects, o: Piece) {
   const target = o.target!;
   const anchor = o.leader === undefined ? -1 : fx.groups.get(o.leader)?.[0];
   if (anchor === undefined) return;
-  const follows = fx.follows ??= new Map();
-  for (let id = o.leader; id !== undefined; id = follows.get(id)?.leader) {
-    if (id === target) return; // no feedback loops, including indirect ones
-  }
+  const follows = new Map(fx.follows);
   const p = anchor < 0 ? s : s.level.objects[anchor];
   follows.set(target, { leader: o.leader, anchor, axis: o.axis, x: p.x, y: p.y });
-  // Put parents first once at bind time. The frame loop then visits each bound group once.
+  // Any membership of an anchor can move it. Reject a cycle without replacing the last valid bindings.
   const ordered: NonNullable<RunEffects["follows"]> = new Map();
-  function visit(id: number) {
-    if (ordered.has(id)) return;
+  const visiting = new Set<number>();
+  function visit(id: number): boolean {
     const binding = follows.get(id);
-    if (!binding) return;
-    if (binding.leader !== undefined) visit(binding.leader);
+    if (!binding || ordered.has(id)) return true;
+    if (visiting.has(id)) return false;
+    visiting.add(id);
+    if (binding.anchor >= 0)
+      for (const parent of groupIds(s.level.objects[binding.anchor])) if (!visit(parent)) return false;
+    visiting.delete(id);
     ordered.set(id, binding);
+    return true;
   }
-  for (const id of follows.keys()) visit(id);
+  for (const id of follows.keys()) if (!visit(id)) return;
   fx.follows = ordered;
 }
 function followAll(s: GameState, fx: RunEffects, playerX?: number, playerY?: number) {
@@ -1069,6 +1075,12 @@ export function validateLevel(input: unknown): Level {
       typeof o.flipY !== "boolean"
     )
       throw Error("Invalid object");
+    if (o.type === "text") {
+      if (typeof o.text !== "string" || !o.text.trim() || o.text.length > TEXT_LIMIT || /[\u0000-\u001f\u007f-\u009f\u2028\u2029]/u.test(o.text))
+        throw Error(`Type a single line of text (1 to ${TEXT_LIMIT} characters).`);
+      if (o.lettering !== undefined && !["plain", "cursive", "dots"].includes(o.lettering))
+        throw Error("Unknown lettering style.");
+    } else if (o.text !== undefined || o.lettering !== undefined) throw Error("Only text objects have lettering.");
     if (
       o.scale !== undefined &&
       (!Number.isFinite(o.scale) ||
@@ -1132,6 +1144,10 @@ export function validateLevel(input: unknown): Level {
     const groupId = (v: unknown) => Number.isInteger(v) && (v as number) >= 1 && (v as number) <= MAX_GROUP;
     if (o.group !== undefined && (trigger || !groupId(o.group)))
       throw Error("Invalid group");
+    if (o.groups !== undefined && (trigger || o.group !== undefined || !Array.isArray(o.groups) ||
+        o.groups.length < 2 || o.groups.length > MAX_GROUP || !o.groups.every(groupId) ||
+        new Set(o.groups).size !== o.groups.length))
+      throw Error("Invalid group list");
     if (o.target !== undefined && ((!trigger && o.type !== "teleport-ring") || !groupId(o.target)))
       throw Error("Invalid trigger group");
     if (o.leader !== undefined && (o.type !== "follow-trigger" || !groupId(o.leader))) throw Error("Invalid follow source");

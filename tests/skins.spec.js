@@ -248,13 +248,14 @@ test("the opacity bar draws see-through pixels that keep their alpha through sav
   await page.getByRole("button", { name: "EMPTY", exact: true }).click();
   await expect(bar).toBeDisabled();
   // the + picker takes the bar's opacity; the custom swatch keeps its own and gives it back
+  const mid = await cellPoint(page, 3, 3);
+  await page.mouse.click(mid.x, mid.y); // empty first, so teal itself is kept as a used swatch
   await red.click();
   await bar.fill("30");
   await page.locator("#custom-colour").fill("#12ab9f");
   const teal = page.getByRole("button", { name: "CUSTOM #12AB9F4D", exact: true });
   await expect(teal).toHaveAttribute("aria-pressed", "true");
   await expect(red).toHaveAttribute("aria-pressed", "false");
-  const mid = await cellPoint(page, 3, 3);
   await page.mouse.click(mid.x, mid.y);
   await bar.fill("100");
   await expect(teal).toHaveAttribute("aria-pressed", "false");
@@ -321,6 +322,48 @@ test("the opacity bar draws see-through pixels that keep their alpha through sav
   expect(errors).toEqual([]);
 });
 
+test("translucent strokes stack once per gesture; undo restores a whole stroke, fill, resize, and clear (#181)", async ({ page }) => {
+  await open(page);
+  await newSkin(page);
+  const undo = page.locator("#undo-skin");
+  await expect(undo).toBeDisabled();
+  await clearGrid(page);
+  await page.getByRole("button", { name: "RED", exact: true }).click();
+  await page.locator("#skin-opacity").fill("50");
+  const left = await cellPoint(page, 0, 1), right = await cellPoint(page, 7, 1);
+  const drag = async () => {
+    await finger(page, "pointerdown", 11, left);
+    await finger(page, "pointermove", 11, right);
+    await finger(page, "pointermove", 11, left);
+    await finger(page, "pointerup", 11, left);
+  };
+  const savePixels = async () => {
+    await page.locator("#save-skin").click();
+    return colours((await skinsOf(page)).skins[0].skin);
+  };
+  await drag();
+  expect((await savePixels()).slice(8, 16)).toEqual(Array(8).fill("#ff5c7a80"));
+  await page.getByRole("button", { name: "BLUE", exact: true }).click();
+  await drag();
+  const two = await savePixels();
+  expect(two.slice(8, 16)).toEqual(Array(8).fill("#8cb6d3c0"));
+  await page.locator("#width-more").click();
+  await undo.click();
+  expect(await savePixels()).toEqual(two);
+  await undo.click();
+  expect((await savePixels()).slice(8, 16)).toEqual(Array(8).fill("#ff5c7a80"));
+  await page.locator("#tool-fill").click();
+  await page.getByRole("button", { name: "RED", exact: true }).click();
+  await finger(page, "pointerdown", 11, left);
+  expect((await savePixels()).slice(8, 16)).toEqual(Array(8).fill("#ff5c7ac0"));
+  await undo.click();
+  await undo.click();
+  expect(await savePixels()).toEqual(Array(64).fill(""));
+  await undo.click(); // recover the starter that CLEAR removed
+  expect((await savePixels())[0]).toBe("#ffffff");
+  await expect(undo).toBeDisabled();
+});
+
 test("the same colour at two opacities is two colours: a full skin refuses a 17th (#171)", async ({ page }) => {
   const palette = ["#ff5c7a", ...Array.from({ length: 15 }, (_, i) => `#0000${(i + 16).toString(16)}`)];
   await open(page, {
@@ -337,6 +380,26 @@ test("the same colour at two opacities is two colours: a full skin refuses a 17t
   await page.mouse.click(b.x, b.y);
   await expect(page.locator("#skin-message")).toHaveText("16 colours is the most a skin can have. Erase one colour first.");
   await expect(page.locator("#skin-grid")).toHaveAttribute("data-changed", "0");
+});
+
+test("a mixed stroke that runs past the palette cap leaves no partial paint or undo entry (#181)", async ({ page }) => {
+  const palette = Array.from({ length: 15 }, (_, i) => `#0000${(i + 16).toString(16)}`);
+  const skin = { name: "Almost full", width: 8, height: 8, palette, pixels: "01123456789abcde" + "f".repeat(48) };
+  await open(page, { skins: { version: 1, next: 2, skins: [{ id: 1, skin }] } });
+  await page.locator("#skins-open").click();
+  await page.getByRole("button", { name: "Edit Almost full", exact: true }).click();
+  await page.getByRole("button", { name: "RED", exact: true }).click();
+  await page.locator("#skin-opacity").fill("50");
+  const a = await cellPoint(page, 0, 0), b = await cellPoint(page, 1, 0);
+  await finger(page, "pointerdown", 11, a);
+  await expect(page.locator("#skin-grid")).toHaveAttribute("data-changed", "1");
+  await finger(page, "pointermove", 11, b);
+  await finger(page, "pointerup", 11, b);
+  await expect(page.locator("#skin-grid")).toHaveAttribute("data-changed", "0");
+  await expect(page.locator("#skin-message")).toContainText("16 colours");
+  await expect(page.locator("#undo-skin")).toBeDisabled();
+  await page.locator("#save-skin").click();
+  expect(colours((await skinsOf(page)).skins[0].skin)).toEqual(colours(skin));
 });
 
 test("resize, save, reload, use, blank drafts, delete back to the green cube; the level save is never written", async ({ browser, baseURL }) => {

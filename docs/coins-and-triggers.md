@@ -9,9 +9,12 @@ editor tab, group ids in EDIT OBJECT, a move trigger and a colour trigger, and t
   player's full body touches it, never solid, never lethal. a coin can never be NO TOUCH (every
   reader refuses it and EDIT OBJECT does not offer it) or on the background layer; a HIDDEN one is picked up but not drawn. the run HUD shows `picked up / in the level` on a level
   that has coins and nothing on one that doesn't.
-- **group id**: `group`, a whole number 1 to 99 on any piece but a trigger, set in EDIT OBJECT
-  (blank or 0 is none, stored as no field). ids are level-local: there is no registry across
-  levels, and copy + paste, group copy, share codes and EDIT A COPY keep membership as it is.
+- **group IDs**: in EDIT OBJECT enter one ID, or several distinct IDs separated by commas
+  (1 to 99; blank or 0 clears all). this replaces the memberships of the selected non-trigger
+  pieces. each trigger still targets one group. a piece can now move with one group, change
+  colour with another, or be a teleport destination in both. one ID keeps its old `group`
+  field and share format; two or more use `groups` and share as cdl7. duplicate IDs and
+  mixing both fields are invalid. copies keep their IDs, which are local to the trail.
 - **move trigger** and **color trigger**: placed from the TRIGGERS tab, set in EDIT OBJECT.
   `target` is the group it works on; a move trigger has `moveX` and `moveY` (whole blocks,
   negative is left or down); a colour trigger has `color` (the ring palette, #rrggbb); both have

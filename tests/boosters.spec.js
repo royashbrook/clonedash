@@ -100,11 +100,174 @@ test('SWIPE off: a drag with a piece places one piece where it starts, and does 
   await openEditor(page);
   const at = await grid(page);
   await expect(page.locator('#swipe-tool')).toHaveAttribute('aria-pressed', 'false');
-  await expect(page.locator('#undo')).toHaveCount(0);
+  await expect(page.locator('#undo')).toBeDisabled();
   await page.mouse.move(...at(4, 0)); await page.mouse.down();
   await page.mouse.move(...at(12, 0)); await page.mouse.up();
   expect(await cells(page)).toEqual([['block', 4, 0]]);
   await expect(page.locator('#pan')).toHaveValue('0');
+  await page.locator('#level-title').fill('Renamed');
+  await page.locator('#level-title').press('Enter');
+  await page.locator('#undo').click();
+  await expect(page.locator('#level-title')).not.toHaveValue('Renamed');
+  expect(await cells(page)).toEqual([['block', 4, 0]]);
+  await page.locator('#undo').click();
+  expect(await cells(page)).toEqual([]);
+  await page.locator('#redo').click();
+  expect(await cells(page)).toEqual([['block', 4, 0]]);
+});
+
+test('undo restores deleted objects but never carries them into a new level', async ({ page }) => {
+  await seed(page, [piece('spike', 7), piece('block', 10)]);
+  await openEditor(page);
+  await page.locator('#delete-all').click();
+  await page.getByRole('button', { name: 'DELETE ALL OBJECTS', exact: true }).click();
+  expect(await cells(page)).toEqual([]);
+  await page.locator('#undo').click();
+  expect(await cells(page)).toEqual([['spike', 7, 0], ['block', 10, 0]]);
+  await page.locator('#editor-back').click();
+  await page.locator('#new-level').click();
+  await expect(page.locator('#undo')).toBeDisabled();
+  await expect(page.locator('#redo')).toBeDisabled();
+  expect(await cells(page)).toEqual([]);
+});
+
+test('one long angle drag takes one undo and leaves an earlier delete recoverable', async ({ page }) => {
+  await seed(page, [piece('spike', 7), piece('block', 10)]);
+  await openEditor(page);
+  await page.locator('#delete-all').click();
+  await page.getByRole('button', { name: 'DELETE ALL OBJECTS', exact: true }).click();
+  await page.mouse.click(...(await grid(page))(5, 2));
+  const angle = page.locator('#angle');
+  await angle.scrollIntoViewIfNeeded();
+  const box = await angle.boundingBox();
+  // Count actual native inputs so this cannot pass on a throttled, one-tick drag.
+  await angle.evaluate(el => { el.dataset.ticks = '0'; el.addEventListener('input', () => el.dataset.ticks = String(+el.dataset.ticks + 1)); });
+  await page.mouse.move(box.x + 5, box.y + box.height / 2);
+  await page.mouse.down();
+  await page.mouse.move(box.x + box.width - 6, box.y + box.height / 2, { steps: 85 });
+  await page.mouse.up();
+  expect(+(await angle.getAttribute('data-ticks'))).toBeGreaterThan(30);
+  const turned = (await stored(page)).draft.objects[0].rotation;
+  expect(turned).toBeGreaterThan(0);
+  const undo = page.locator('#undo');
+  await undo.click();
+  expect((await stored(page)).draft.objects[0].rotation).toBe(0);
+  await undo.click();
+  expect(await cells(page)).toEqual([]);
+  await undo.click();
+  expect(await cells(page)).toEqual([['spike', 7, 0], ['block', 10, 0]]);
+  for (let i = 0; i < 3; i++) await page.locator('#redo').click();
+  expect((await stored(page)).draft.objects[0].rotation).toBe(turned);
+});
+
+for (const control of ['angle', 'canvas']) test(`a held ${control} arrow is one undo, not 40`, async ({ page }) => {
+  await seed(page, [piece('spike', 7)]);
+  await openEditor(page);
+  await page.locator('#delete-all').click();
+  await page.getByRole('button', { name: 'DELETE ALL OBJECTS', exact: true }).click();
+  await page.mouse.click(...(await grid(page))(5, 2));
+  const field = control === 'angle' ? 'rotation' : 'x';
+  const read = async () => (await stored(page)).draft.objects[0][field];
+  if (control === 'angle') await page.locator('#angle').focus();
+  else {
+    await page.locator('#step-size').selectOption('0.05');
+    await page.locator('#step-size').blur();
+  }
+  const start = await read();
+  for (let n = 0; n < 40; n++) await page.keyboard.down('ArrowRight');
+  const end = await read();
+  expect(end - start).toBeCloseTo(control === 'angle' ? 40 : 2);
+  await page.keyboard.up('ArrowRight');
+  await page.keyboard.press('ArrowRight');
+  expect(await read()).toBeGreaterThan(end);
+  await page.locator('#undo').click();
+  expect(await read()).toBe(end);
+  await page.locator('#undo').click();
+  expect(await read()).toBe(start);
+  await page.locator('#undo').click();
+  await page.locator('#undo').click();
+  expect(await cells(page)).toEqual([['spike', 7, 0]]);
+  for (let n = 0; n < 3; n++) await page.locator('#redo').click();
+  expect(await read()).toBe(end);
+});
+
+test('a held numpad arrow moves the slider 40 ticks but costs one undo', async ({ page, browserName }) => {
+  test.skip(browserName !== 'chromium', 'CDP sets the physical code separately from the key');
+  await seed(page, [piece('block', 5, 2)]);
+  await openEditor(page);
+  await page.locator('#select-tool').click();
+  await page.mouse.click(...(await grid(page))(5, 2));
+  await page.locator('#angle').focus();
+  const cdp = await page.context().newCDPSession(page);
+  const pad = { key: 'ArrowRight', code: 'Numpad6', windowsVirtualKeyCode: 39, location: 3, isKeypad: true };
+  try {
+    for (let n = 0; n < 40; n++)
+      await cdp.send('Input.dispatchKeyEvent', { ...pad, type: 'rawKeyDown', autoRepeat: n > 0 });
+    expect((await stored(page)).draft.objects[0].rotation).toBe(40);
+    await cdp.send('Input.dispatchKeyEvent', { ...pad, type: 'keyUp' });
+  } finally {
+    await cdp.detach();
+  }
+  await page.locator('#undo').click();
+  expect((await stored(page)).draft.objects[0].rotation).toBe(0);
+  await page.locator('#redo').click();
+  expect((await stored(page)).draft.objects[0].rotation).toBe(40);
+});
+
+test('release or blur commits a held key even without another edit', async ({ page }) => {
+  await seed(page, [piece('block', 5, 2)]);
+  await openEditor(page);
+  await page.locator('#select-tool').click();
+  await page.mouse.click(...(await grid(page))(5, 2));
+  const angle = page.locator('#angle'), undo = page.locator('#undo'), redo = page.locator('#redo');
+  for (const finish of ['keyup', 'blur']) {
+    await angle.focus();
+    await expect(undo).toBeDisabled();
+    await page.keyboard.down('ArrowRight');
+    await page.keyboard.down('ArrowRight');
+    await expect(redo).toBeDisabled();
+    if (finish === 'blur') await angle.blur();
+    else await page.keyboard.up('ArrowRight');
+    await expect(undo).toBeEnabled();
+    if (finish === 'blur') await page.keyboard.up('ArrowRight');
+    await undo.click();
+    expect((await stored(page)).draft.objects[0].rotation).toBe(0);
+    await expect(redo).toBeEnabled();
+  }
+});
+
+test('width, height and bounce keep separate undo steps, and a no-op leaves redo alone', async ({ page }) => {
+  await seed(page, [piece('ring', 5, 2)]);
+  await openEditor(page);
+  await page.locator('#select-tool').click();
+  await page.mouse.click(...(await grid(page))(5, 2));
+  const saved = async () => (await stored(page)).draft.objects[0];
+  const states = [await saved()];
+  async function slide(id, values) {
+    await page.locator(id).evaluate((el, ticks) => {
+      for (const value of ticks) {
+        el.value = String(value);
+        el.dispatchEvent(new Event('input', { bubbles: true }));
+      }
+      el.dispatchEvent(new Event('change', { bubbles: true }));
+    }, values);
+  }
+  for (const [id, values] of [['#scale-x', [1.25, 1.5]], ['#scale-y', [1.5, 2]], ['#bounce', [3, 4]], ['#bounce', [5, 6]]]) {
+    await slide(id, values);
+    const after = await saved();
+    expect(after).not.toEqual(states.at(-1));
+    states.push(after);
+  }
+  for (const before of states.slice(0, -1).reverse()) {
+    await page.locator('#undo').click();
+    expect(await saved()).toEqual(before);
+  }
+  await slide('#scale-x', [1.5, 1]);
+  await expect(page.locator('#undo')).toBeDisabled();
+  for (const after of states.slice(1)) {
+    await page.locator('#redo').click();
+    expect(await saved()).toEqual(after);
+  }
 });
 
 test('SWIPE on: a fast native drag paints every cell on its path, saves once, and going back over it changes nothing', async ({ page }) => {
@@ -153,7 +316,7 @@ test('SWIPE erase keeps the selection it started with: undo brings it back, and 
   await expect(page.locator('#selection')).toContainText('SPIKE', { message: 'the selection from before the erase' });
 });
 
-test('SWIPE undo and redo: one step per stroke, the selection comes back, a new stroke drops the redo, another edit clears it', async ({ page }) => {
+test('SWIPE undo and redo: one step per stroke, the selection comes back, a move gets its own step', async ({ page }) => {
   await seed(page, [piece('spike', 20, 0)]);
   await openEditor(page);
   const at = await grid(page);
@@ -180,17 +343,19 @@ test('SWIPE undo and redo: one step per stroke, the selection comes back, a new 
   await page.mouse.move(...at(9, 3)); await page.mouse.down(); await page.mouse.move(...at(10, 3)); await page.mouse.up();
   await expect(page.locator('#redo')).toBeDisabled();
   await expect(page.locator('#undo')).toBeEnabled();
-  // another edit (a move) clears the history
+  const beforeMove = await cells(page);
   await page.locator('[data-action="up"]').click();
-  await expect(page.locator('#undo')).toBeDisabled();
+  expect(await cells(page)).not.toEqual(beforeMove);
   await expect(page.locator('#redo')).toBeDisabled();
+  await page.locator('#undo').click();
+  expect(await cells(page)).toEqual(beforeMove);
   // ERASE takes away what it passes over, and that is a stroke too
   await page.locator('#erase-tool').click();
   await page.mouse.move(...at(3.6, 0)); await page.mouse.down(); await page.mouse.move(...at(7.4, 0)); await page.mouse.up();
   expect(await cells(page, o => o.y === 0)).toEqual([['spike', 20, 0]]);
   await page.locator('#undo').click();
   expect(await cells(page, o => o.y === 0)).toHaveLength(5);
-  // off again: the history buttons go, and the tool goes back to a piece
+  // off again: history stays available and the tool goes back to a piece
   await page.locator('#swipe-tool').click();
   await expect(page.locator('#erase-tool')).toHaveCount(0);
   await expect(page.locator('#palette button[aria-pressed="true"]')).toHaveCount(1);

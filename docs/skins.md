@@ -99,6 +99,11 @@ skins live under their own localStorage key, `clonedash.skins.v1`, never inside 
    makes (a + colour, or an imported alpha between steps) gets its own custom swatch, so it can be
    picked again exactly. the + picker gives a solid colour, which takes the bar's opacity. each
    pixel keeps its own alpha in the grid, the preview, the list thumbnails and the cube in a run.
+   translucent paint mixes over the pixel below once per stroke, including a fill. paint again
+   to build up the colour; SOLID replaces and EMPTY erases. the mixed pixel saves and shares
+   like any other colour. a stroke that would need a seventeenth colour is not applied.
+   UNDO takes back one gesture, fill, clear, resize or name edit, up to 32 changes in this
+   editing session. SAVE is still explicit after undo.
 5. **cost.** a skin is turned into a tiny canvas once and kept in a small cache (at most 8);
    each frame draws that canvas once. no per-frame pixel rebuild, no PNG encoding, no image
    dependency.
