@@ -14,6 +14,7 @@ import {
   COIN_RADIUS,
   PADS,
   pointOf,
+  pieceSize,
   reach,
   scaleOf,
   sized,
@@ -27,6 +28,25 @@ import { newSpin, spinAt, type Spin } from "./spin.ts";
 
 // each run's turn, by its state object: a restart makes a new state, so it starts upright
 const SPINS = new WeakMap<GameState, Spin>();
+// Repeat one dot instead of clipping hundreds of circles per sign, per frame. Bound the
+// colours kept here: a colour trigger can fade through many intermediate tints.
+const dots = new Map<string, CanvasPattern>();
+function dotInk(ctx: CanvasRenderingContext2D, color: string) {
+  const known = dots.get(color);
+  if (known) return known;
+  const tile = document.createElement("canvas");
+  tile.width = tile.height = 16;
+  const ink = tile.getContext("2d")!;
+  ink.fillStyle = color;
+  ink.beginPath();
+  ink.arc(8, 8, 6.25, 0, 2 * Math.PI);
+  ink.fill();
+  const pattern = ctx.createPattern(tile, "repeat")!;
+  pattern.setTransform(new DOMMatrix().scale(0.25));
+  if (dots.size >= 32) dots.delete(dots.keys().next().value!);
+  dots.set(color, pattern);
+  return pattern;
+}
 // A colour trigger's colour laid over a piece's own colour (#rrggbb), for the pieces drawn in one
 // colour: rings, portals and coins.
 const hex = (v: number) => Math.round(v).toString(16).padStart(2, "0");
@@ -261,7 +281,7 @@ export function render(
       // where it collides. An unsized piece keeps the cull it always had; a sized one is culled by
       // how far its shape reaches (#106), the same reach the contact pass uses.
       if (
-        !sized(o)
+        !sized(o) && o.type !== "text"
           ? X(o.x) < -unit * 2 || X(o.x) > w + unit
           : X(o.x + reach(o)) < 0 || X(o.x - reach(o)) > w
       )
@@ -290,7 +310,20 @@ export function render(
           : 0.3
         : 1;
       if (o.hidden) ctx.globalAlpha *= 0.3; // faint, so it can still be found and edited
-      if (RINGS.includes(o.type)) {
+      if (o.type === "text") {
+        const width = pieceSize(o).w, [cx, cy] = pointOf(o, width / 2, 0.5), [kx, ky] = axes(o);
+        ctx.save();
+        ctx.translate(X(cx), Y(cy));
+        ctx.rotate(-o.rotation * Math.PI / 180);
+        ctx.scale((o.flipX ? -1 : 1) * unit * kx / 32, (o.flipY ? -1 : 1) * unit * ky / 32);
+        ctx.font = o.lettering === "cursive" ? 'italic 27px "Snell Roundhand", "Brush Script MT", cursive' : "bold 27px system-ui";
+        ctx.textAlign = "center";
+        ctx.textBaseline = "middle";
+        const ink = over("#ffffff", tint);
+        ctx.fillStyle = o.lettering === "dots" ? dotInk(ctx, ink) : ink;
+        ctx.fillText(o.text!, 0, 0, width * 32);
+        ctx.restore();
+      } else if (RINGS.includes(o.type)) {
         const drop = o.type === "drop-ring",
           stop = o.type === "stop-ring",
           tele = o.type === "teleport-ring";

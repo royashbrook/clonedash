@@ -56,6 +56,7 @@ export type ObjectType =
   | "hill-black"
   | "ring"
   | "coin"
+  | "text"
   | "follow-trigger"
   | "move-trigger"
   | "color-trigger"
@@ -75,6 +76,8 @@ export type Transform =
   "left" | "right" | "up" | "down" | "cw" | "ccw" | "flipX" | "flipY";
 export interface Piece {
   type: ObjectType;
+  text?: string;
+  lettering?: "plain" | "cursive" | "dots";
   x: number;
   y: number;
   rotation: number;

@@ -55,7 +55,7 @@ export function portableLevel(input: unknown): Level {
     ...(level.backgroundColor === undefined ? {} : { backgroundColor: level.backgroundColor }),
     ...(level.groundColor === undefined ? {} : { groundColor: level.groundColor }),
     objects: level.objects.map(
-      ({ type, x, y, rotation, flipX, flipY, layer, scale, scaleX, scaleY, color, bounce, flipsGravity, boost, dash, noTouch, hidden, wallPass, roofPass, edges, group, groups, target, leader, axis, moveX, moveY, duration, touch, multi }) => ({
+      ({ type, x, y, rotation, flipX, flipY, layer, scale, scaleX, scaleY, color, bounce, flipsGravity, boost, dash, noTouch, hidden, wallPass, roofPass, edges, group, groups, target, leader, axis, moveX, moveY, duration, touch, multi, text, lettering }) => ({
         type,
         x,
         y,
@@ -88,6 +88,8 @@ export function portableLevel(input: unknown): Level {
         ...(scaleX === undefined ? {} : { scaleX, scaleY }),
         ...(touch === undefined ? {} : { touch }),
         ...(multi === undefined ? {} : { multi }),
+        ...(text === undefined ? {} : { text }),
+        ...(lettering === undefined ? {} : { lettering }),
       }),
     ),
   };

@@ -114,7 +114,8 @@ type Effect = Pick<Piece, "bounce" | "flipsGravity" | "boost"> & { drop?: true; 
 // the game refuses them as pieces it does not know instead of reading them as plain rings.
 export const RINGS = ["ring", "drop-ring", "stop-ring", "teleport-ring"];
 const RING_EFFECTS: Record<string, Effect> = { "drop-ring": { drop: true }, "stop-ring": { stop: true } };
-export const TYPES = [...BLOCKS, ...ZONES, ...SPIKES, ...PORTALS, ...SLOPES, "ring", "coin", ...TRIGGERS, ...PADS, "drop-ring", "stop-ring", "teleport-ring"];
+export const TYPES = [...BLOCKS, ...ZONES, ...SPIKES, ...PORTALS, ...SLOPES, "ring", "coin", "text", ...TRIGGERS, ...PADS, "drop-ring", "stop-ring", "teleport-ring"];
+export const TEXT_LIMIT = 32;
 // Ids that were renamed after they had been stored. validateLevel accepts the old id and returns
 // the new one, so an old save, share code or link still loads; nothing writes the old id again.
 export const LEGACY_TYPES: Partial<Record<string, ObjectType>> = {
@@ -169,14 +170,14 @@ export const dashClimb = (o: Piece) => {
   return Math.tan((Math.max(-DASH_LIMIT, Math.min(DASH_LIMIT, ahead)) * Math.PI) / 180);
 };
 export function object(type: ObjectType, x: number, y = 0): Piece {
-  return { type, x, y, rotation: 0, flipX: false, flipY: false };
+  return { type, x, y, rotation: 0, flipX: false, flipY: false, ...(type === "text" ? { text: "Text", noTouch: true as const } : {}) };
 }
 // A piece's unturned footprint; it turns and flips about the middle of this box.
 export function pieceSize(o: Piece) {
   const portal = PORTALS.includes(o.type),
     scale = o.type === "small" ? 2 / 3 : o.type === "quarter" ? 0.25 : 1;
   return {
-    w: portal ? 0.6 : scale,
+    w: o.type === "text" ? Math.max(1, (o.text?.length ?? 0) * 0.5) : portal ? 0.6 : scale,
     h: portal ? 2.5 : o.type === "half" ? 0.5 : scale,
   };
 }
@@ -1074,6 +1075,12 @@ export function validateLevel(input: unknown): Level {
       typeof o.flipY !== "boolean"
     )
       throw Error("Invalid object");
+    if (o.type === "text") {
+      if (typeof o.text !== "string" || !o.text.trim() || o.text.length > TEXT_LIMIT || /[\u0000-\u001f\u007f-\u009f\u2028\u2029]/u.test(o.text))
+        throw Error("Text must be a short, single line.");
+      if (o.lettering !== undefined && !["plain", "cursive", "dots"].includes(o.lettering))
+        throw Error("Unknown lettering style.");
+    } else if (o.text !== undefined || o.lettering !== undefined) throw Error("Only text objects have lettering.");
     if (
       o.scale !== undefined &&
       (!Number.isFinite(o.scale) ||

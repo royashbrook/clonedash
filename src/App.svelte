@@ -13,6 +13,7 @@
     SPEEDS,
     MAX_LENGTH,
     MAX_HEIGHT,
+    TEXT_LIMIT,
     SCALABLE,
     TURNABLE,
     PADS,
@@ -178,6 +179,7 @@
       ["gray-pad", "▬ GRAY · STOP"],
     ],
     coins: [["coin", "● COIN"]],
+    decor: [["text", "Aa TEXT"]],
     // invisible in play; each fires once when you pass it and works on one group id
     triggers: [
       ["move-trigger", "⇄ MOVE"],
@@ -1575,6 +1577,18 @@
     draft = next;
     saveDraft();
   }
+  function setText(edit: Pick<Piece, "text" | "lettering">, field: HTMLInputElement | HTMLSelectElement) {
+    const next = changed((piece) => Object.assign(piece, edit), (o) => o.type === "text");
+    try {
+      validateLevel(next);
+    } catch (err) {
+      field.value = field instanceof HTMLInputElement ? selection.text ?? "" : selection.lettering ?? "plain";
+      toast(err instanceof Error ? err.message : "Invalid lettering.");
+      return;
+    }
+    draft = next;
+    saveDraft();
+  }
   // EDIT OBJECT (#90): switches on the selected piece, or every piece in the group that can take
   // one. Off is stored as "no field". The sheet reopens after each switch to show where it stands.
   const OPTIONS: [
@@ -2508,6 +2522,12 @@
     {#if panel}<h2 id="sheet-title">{panel.title}</h2>
       {#if panel.text}<p>{panel.text}</p>{/if}
       {#if panel.extra === "object" && selection}<div class="object-settings">
+          {#if selection.type === "text"}
+            <label>Text<input maxlength={TEXT_LIMIT} value={selection.text} onchange={(e) => setText({text:e.currentTarget.value}, e.currentTarget)} /></label>
+            <label>Lettering<select value={selection.lettering ?? "plain"} onchange={(e) => setText({lettering:e.currentTarget.value as Piece["lettering"]}, e.currentTarget)}>
+              <option value="plain">Plain</option><option value="cursive">Cursive</option><option value="dots">Dots</option>
+            </select></label>
+          {/if}
           {#if selection.type === "teleport-ring"}<label
               >Group id it sends you to<input
                 id="ring-target"
