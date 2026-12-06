@@ -160,6 +160,59 @@ test('one long angle drag takes one undo and leaves an earlier delete recoverabl
   expect((await stored(page)).draft.objects[0].rotation).toBe(turned);
 });
 
+for (const control of ['angle', 'canvas']) test(`a held ${control} arrow is one undo, not 40`, async ({ page }) => {
+  await seed(page, [piece('spike', 7)]);
+  await openEditor(page);
+  await page.locator('#delete-all').click();
+  await page.getByRole('button', { name: 'DELETE ALL OBJECTS', exact: true }).click();
+  await page.mouse.click(...(await grid(page))(5, 2));
+  const field = control === 'angle' ? 'rotation' : 'x';
+  const read = async () => (await stored(page)).draft.objects[0][field];
+  if (control === 'angle') await page.locator('#angle').focus();
+  else {
+    await page.locator('#step-size').selectOption('0.05');
+    await page.locator('#step-size').blur();
+  }
+  const start = await read();
+  for (let n = 0; n < 40; n++) await page.keyboard.down('ArrowRight');
+  const end = await read();
+  expect(end - start).toBeCloseTo(control === 'angle' ? 40 : 2);
+  await page.keyboard.up('ArrowRight');
+  await page.keyboard.press('ArrowRight');
+  expect(await read()).toBeGreaterThan(end);
+  await page.locator('#undo').click();
+  expect(await read()).toBe(end);
+  await page.locator('#undo').click();
+  expect(await read()).toBe(start);
+  await page.locator('#undo').click();
+  await page.locator('#undo').click();
+  expect(await cells(page)).toEqual([['spike', 7, 0]]);
+  for (let n = 0; n < 3; n++) await page.locator('#redo').click();
+  expect(await read()).toBe(end);
+});
+
+test('release or blur commits a held key even without another edit', async ({ page }) => {
+  await seed(page, [piece('block', 5, 2)]);
+  await openEditor(page);
+  await page.locator('#select-tool').click();
+  await page.mouse.click(...(await grid(page))(5, 2));
+  const angle = page.locator('#angle'), undo = page.locator('#undo'), redo = page.locator('#redo');
+  for (const finish of ['keyup', 'blur']) {
+    await angle.focus();
+    await expect(undo).toBeDisabled();
+    await page.keyboard.down('ArrowRight');
+    await page.keyboard.down('ArrowRight');
+    await expect(redo).toBeDisabled();
+    if (finish === 'blur') await angle.blur();
+    else await page.keyboard.up('ArrowRight');
+    await expect(undo).toBeEnabled();
+    if (finish === 'blur') await page.keyboard.up('ArrowRight');
+    await undo.click();
+    expect((await stored(page)).draft.objects[0].rotation).toBe(0);
+    await expect(redo).toBeEnabled();
+  }
+});
+
 test('width, height and bounce keep separate undo steps, and a no-op leaves redo alone', async ({ page }) => {
   await seed(page, [piece('ring', 5, 2)]);
   await openEditor(page);

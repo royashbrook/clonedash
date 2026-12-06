@@ -318,7 +318,7 @@
     visited: Set<string>;
   } | null = null;
   const edits = new EditHistory();
-  let sliding: { id: string; before: Level; group: number[] } | null = null;
+  let sliding: { id: string; key?: string; before: Level; group: number[] } | null = null;
   let portrait = $state(false),
     paused = false,
     testing = $state(false), // a run over the editor grid, palette still up (TRY)
@@ -955,6 +955,11 @@
     press();
   }
   function keydown(e: KeyboardEvent) {
+    const input = e.target;
+    if (mode === "editor" && !panel && input instanceof HTMLInputElement &&
+        ["scale-x", "scale-y", "angle", "bounce"].includes(input.id) &&
+        ["ArrowLeft", "ArrowRight", "ArrowUp", "ArrowDown", "Home", "End", "PageUp", "PageDown"].includes(e.code))
+      beginKeyEdit(input.id, e);
     if (
       e.target instanceof HTMLElement &&
       ["INPUT", "SELECT", "TEXTAREA"].includes(e.target.tagName)
@@ -978,7 +983,8 @@
       const key = keys[e.code];
       if (key) {
         e.preventDefault();
-        adjust(key);
+        beginKeyEdit("nudge", e);
+        adjust(key, "nudge");
       }
       if (e.code === "Delete" || e.code === "Backspace") {
         e.preventDefault();
@@ -1115,7 +1121,12 @@
     if (live()) snapshot();
     raf = requestAnimationFrame(frame);
   }
-  // Save every slider tick, but keep just the two ends of the gesture for undo.
+  // The browser sends change on each repeated range keydown, not just on release.
+  function beginKeyEdit(id: string, e: KeyboardEvent) {
+    if (e.repeat && sliding?.id === id && sliding.key === e.code) return;
+    endSlider();
+    sliding = { id, key: e.code, before: save.draft, group: [...group] };
+  }
   function endSlider(id?: string) {
     if (!sliding || (id !== undefined && sliding.id !== id)) return;
     edits.push({ before: sliding.before, after: save.draft, groupBefore: sliding.group, groupAfter: sliding.group });
@@ -1124,6 +1135,7 @@
     canRedo = edits.undone.length > 0;
   }
   function finishRange(event: Event) {
+    if (event.type === "change" && sliding?.key) return;
     endSlider((event.currentTarget as HTMLInputElement).id);
   }
   function saveDraft(previousSelection: number[] | null = group, sliderId?: string) {
@@ -1142,7 +1154,7 @@
       );
     }
     canUndo = edits.done.length > 0;
-    canRedo = edits.undone.length > 0;
+    canRedo = !sliding && edits.undone.length > 0;
     draft = { ...draft, objects: [...draft.objects] };
     if (testing) run = new Run(draft); // an edit mid-run starts the run over on the new trail
   }
@@ -1507,7 +1519,7 @@
       }),
     };
   }
-  function adjust(action: Transform) {
+  function adjust(action: Transform, gesture?: string) {
     if (selected < 0) return;
     // one piece turns in its own place; a group turns as one shape
     const moved =
@@ -1536,7 +1548,7 @@
       return;
     }
     draft = next;
-    saveDraft();
+    saveDraft(group, gesture);
   }
   // The WIDTH and HEIGHT sliders (#117): each changes its own axis. A single-scale piece is
   // converted (resized) only when its value really changes, and 1 by 1 is stored as no field.
@@ -1995,6 +2007,7 @@
     window.addEventListener(
       "keyup",
       (e) => {
+        if (sliding?.key === e.code) endSlider();
         if (e.code === "Space" || e.code === "ArrowUp") run.release();
       },
       { signal },
@@ -2409,6 +2422,7 @@
       ><label
         >Width <input
           id="scale-x"
+          onpointerdown={finishRange}
           onchange={finishRange} onblur={finishRange} onpointercancel={finishRange}
           type="range"
           min="0.25"
@@ -2422,6 +2436,7 @@
       ><label
         >Height <input
           id="scale-y"
+          onpointerdown={finishRange}
           onchange={finishRange} onblur={finishRange} onpointercancel={finishRange}
           type="range"
           min="0.25"
@@ -2435,6 +2450,7 @@
       ><label
         >Angle <input
           id="angle"
+          onpointerdown={finishRange}
           onchange={finishRange} onblur={finishRange} onpointercancel={finishRange}
           type="range"
           min="0"
@@ -2458,6 +2474,7 @@
       ><label
         >Bounce <input
           id="bounce"
+          onpointerdown={finishRange}
           onchange={finishRange} onblur={finishRange} onpointercancel={finishRange}
           type="range"
           min="0.25"
