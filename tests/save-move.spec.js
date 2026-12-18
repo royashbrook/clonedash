@@ -65,17 +65,25 @@ async function openMove(page) {
   await expect(page.locator("#sheet-title")).toHaveText("Move your save");
 }
 
+async function openFileMenu(page) {
+  await page.locator("#more").click();
+  await page.getByRole("button", { name: "SAVE / LOAD FILE", exact: true }).click();
+}
+
 test("send on one device, load on another by link, pasted code and file: everything arrives", async ({ browser, baseURL }) => {
   const a = await device(browser, baseURL, { [GAME]: JSON.stringify(FULL.game), [SKINS]: JSON.stringify(FULL.skins) });
   const pa = await a.newPage();
   await pa.goto("/");
-  await openMove(pa);
+  await pa.setViewportSize({ width: 390, height: 844 });
+  await openFileMenu(pa);
   await expect(pa.locator("#save-summary")).toHaveText("2 built-in levels played · 2 of your own levels · 2 skins");
   // a save with levels in it is past the QR density cap: the code and file carry it
   await expect(pa.locator(".qr-fallback")).toBeVisible();
   await pa.locator("#copy-save").click();
   const code = await pa.evaluate(() => window.copied);
   expect(code.startsWith("cdb1.")).toBe(true);
+  const [download] = await Promise.all([pa.waitForEvent("download"), pa.locator(".download-save").click()]);
+  expect(download.suggestedFilename()).toBe("cube-dash-save.clonedash.txt");
   const sent = await both(pa);
 
   for (const how of ["link", "code", "file"]) {
@@ -85,13 +93,14 @@ test("send on one device, load on another by link, pasted code and file: everyth
       await pb.goto("/#save=" + code);
     } else {
       await pb.goto("/");
-      await openMove(pb);
+      if (how === "file") await openFileMenu(pb);
+      else await openMove(pb);
       await pb.locator("#save-load").click();
       if (how === "code") {
         await pb.locator("#save-input").fill(code);
         await pb.locator("#preview-save").click();
       } else
-        await pb.locator("#save-file").setInputFiles({ name: "cube-dash-save.clonedash.txt", mimeType: "text/plain", buffer: Buffer.from(code) });
+        await pb.locator("#save-file").setInputFiles(await download.path());
     }
     await expect(pb.locator("#incoming-summary")).toHaveText("2 built-in levels played · 2 of your own levels · 2 skins");
     await expect(pb.locator("#here-summary")).toHaveText("1 built-in levels played · 1 of your own levels · 0 skins");
