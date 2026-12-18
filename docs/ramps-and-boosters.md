@@ -120,11 +120,10 @@ size for every object, and two new rings, a black one with a down arrow and a gr
    6d. a stroke ends when its finger lifts, on pointercancel, when the page loses its pointer
        capture, when the window loses focus or the page is hidden, and when a sheet opens. a second
        finger ends it before a pinch starts.
-   6e. UNDO and REDO (shown with SWIPE on) step through strokes: one stroke that changed something
-       is one step, a stroke that changed nothing is none. undo puts back the pieces and the
-       selection from before the stroke; redo puts back the stroke. a new stroke after an undo
-       drops what could have been redone. any other edit (a tap, a move, a size, a setting, another
-       level) clears the history, so an older stroke can never undo it. at most 30 strokes are kept.
+   6e. UNDO and REDO work with SWIPE on or off. They restore the level and selection for the
+       last 30 edits, including placements, transforms, deletes and settings. A changed swipe
+       is one edit, an unchanged one is none. A new edit drops redo. Opening another level or
+       reloading clears history; undo never changes another level or a player's progress.
 7. **old data.** every new field and type is optional and new, so old saves read back as they
    did, old `cdl1` codes decode to the same level, and an old level encodes as main encodes it.
    an older copy of the game refuses a level that uses anything new rather than playing it as

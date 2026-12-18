@@ -1,6 +1,6 @@
 import { chromium } from "@playwright/test";
 import { execFileSync } from "node:child_process";
-import { mkdtemp, rm, readFile } from "node:fs/promises";
+import { mkdtemp, rm, readFile, writeFile } from "node:fs/promises";
 import { join, resolve, extname } from "node:path";
 import { tmpdir } from "node:os";
 import http from "node:http";
@@ -10,14 +10,18 @@ const baseline = "c00928c1c005aad711b752690881b9b5f332a089";
 const scratch = await mkdtemp(join(tmpdir(), "clonedash-measure-"));
 let server, browser;
 try {
-  execFileSync("tar", ["-x", "-C", scratch], {
-    input: execFileSync("git", [
+  // from a file, never a pipe: tar can exit at the archive's end before reading all its input (#176)
+  await writeFile(
+    join(scratch, "baseline.tar"),
+    execFileSync("git", [
       "archive",
+      "--format=tar",
       baseline,
       "public",
       "scripts/build.mjs",
     ]),
-  });
+  );
+  execFileSync("tar", ["-xf", join(scratch, "baseline.tar"), "-C", scratch]);
   execFileSync(process.execPath, ["scripts/build.mjs"], { cwd: scratch });
   let root;
   server = http.createServer(async (req, res) => {

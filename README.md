@@ -8,6 +8,8 @@ Square: tap / Space to jump; hold to jump again on landing. Plane: hold to rise,
 
 Editor: choose Blocks, Spikes, Portals or Gravity, then tap the grid to place. SELECT picks an existing object. COPY + PASTE duplicates the selection into free space to its right, preserving rotation and flips. DELETE removes the selection; DELETE ALL asks for confirmation before clearing only the draft's objects, not its name, length or completed trails. Move with the arrows in 1, 1/2, or 1/20-block steps; rotate either direction, flip either axis, and scroll the timeline. TEST plays the draft and returns to the same editor. Draft and best scores stay on this device. Storage failures never prevent play and are surfaced.
 
+Level signs: choose **Decor → Text**, then tap the board. Select **Edit Object** to write a line (up to 32 characters) and pick plain, cursive or dotted lettering. Signs start with **No Touch** on, so you can run through the words.
+
 ## Develop
 
 The [release-stack migration](docs/migration.md) records the Svelte/TypeScript/Vite boundary and preservation checks. [Level sharing](docs/level-sharing.md) documents the separately tested portable-level format and import limits.
@@ -58,7 +60,7 @@ The block-and-spike **MY LEVELS** button opens a library of up to 100 custom lev
 
 While testing, **← MY LEVELS** at the top left returns directly to the library. The pause menu, completion panel and portrait rotation prompt also offer **MY LEVELS**. Returning leaves your saved level intact; **BACK TO EDITOR** remains available from pause and completion.
 
-**LEVEL SETTINGS** sets how a run starts (shape and speed), lets you build outside the trail, sets world height from 7 to 1000 blocks and selects music, with a LISTEN toggle. Length can be 20–1000 blocks. Scroll moves across the trail; Up reaches the ceiling. Taller levels get a following vertical camera in play, not smaller artwork. Shrinking either dimension cannot cut off pieces or invalidate trigger moves. Each custom level starts with its own deterministic original song and riff; the picker can also choose a licensed recording, any built-in original or another level's original. Choosing a shared track is an explicit override of the unique default. One decoded song is retained, with one load/render in flight.
+**LEVEL SETTINGS** sets how a run starts (shape and speed), picks the level's BACKGROUND and GROUND colours (each with a RESET back to the original look, see [level colours](docs/level-colours.md)), lets you build outside the trail, sets world height from 7 to 1000 blocks and selects music, with a LISTEN toggle. Length can be 20–1000 blocks. Scroll moves across the trail; Up reaches the ceiling. Taller levels get a following vertical camera in play, not smaller artwork. Shrinking either dimension cannot cut off pieces or invalidate trigger moves. Each custom level starts with its own deterministic original song and riff; the picker can also choose a licensed recording, any built-in original or another level's original. Choosing a shared track is an explicit override of the unique default. One decoded song is retained, with one load/render in flight.
 
 The **Layer** selector switches between PLAY and BACKGROUND. Background blocks paint behind playable pieces and never collide or support a landing. Both layers can occupy the same coordinates; selecting, moving and copying respects the active layer. All five block styles work as decoration. Spikes, portals, rings and ramps stay in the play layer.
 

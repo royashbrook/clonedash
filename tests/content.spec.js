@@ -106,7 +106,7 @@ test('without newer AbortSignal helpers, a recorded soundtrack pauses, resumes a
     Object.defineProperty(AbortSignal,'timeout',{configurable:true,value:undefined});
     window.recordedStarts=[];window.recordedStops=0;
     const start=AudioBufferSourceNode.prototype.start,stop=AudioBufferSourceNode.prototype.stop;
-    AudioBufferSourceNode.prototype.start=function(...args){if(this.loop&&this.buffer?.duration>29)window.recordedStarts.push({offset:args[1]??0,duration:this.buffer.duration});return start.apply(this,args);};
+    AudioBufferSourceNode.prototype.start=function(...args){if(this.loop&&this.buffer?.duration>29)window.recordedStarts.push({offset:args[1]??0,duration:this.buffer.duration,attempt:document.getElementById('attempt')?.textContent});return start.apply(this,args);};
     AudioBufferSourceNode.prototype.stop=function(...args){if(this.loop&&this.buffer?.duration>29)window.recordedStops++;return stop.apply(this,args);};
   });
   await page.goto('/'); await page.locator('#sound').click();
@@ -120,8 +120,16 @@ test('without newer AbortSignal helpers, a recorded soundtrack pauses, resumes a
   await page.getByRole('button',{name:'RESUME',exact:true}).click();
   await expect.poll(()=>page.evaluate(()=>window.recordedStarts.length)).toBeGreaterThan(count);
   expect(await page.evaluate(()=>window.recordedStarts.at(-1).offset)).toBeGreaterThan(.1);
-  await page.locator('#pause').click();await page.getByRole('button',{name:'RESTART LEVEL',exact:true}).click();
-  await expect.poll(()=>page.evaluate(()=>window.recordedStarts.at(-1).offset)).toBeLessThan(.1);
+  await page.locator('#pause').click();
+  const restartAt=await page.evaluate(()=>window.recordedStarts.length);
+  await page.getByRole('button',{name:'RESTART LEVEL',exact:true}).click();
+  const tryAfterRestart=await page.locator('#attempt').textContent();
+  // the restart's own start: once the run is going, the music follows the run, and a slow frame
+  // rate (headless chromium) can start it again at the run's time a moment later (#176). it must
+  // belong to the try RESTART began: an idle player dies and restarts by itself, at 0 too
+  await expect.poll(()=>page.evaluate(()=>window.recordedStarts.length)).toBeGreaterThan(restartAt);
+  expect(await page.evaluate(i=>window.recordedStarts[i].offset,restartAt)).toBeLessThan(.1);
+  expect(await page.evaluate(i=>window.recordedStarts[i].attempt,restartAt)).toBe(tryAfterRestart);
 });
 
 for (const index of [0,8]) test(`full course through actual keyboard input: ${COURSES[index].name}`,async({page})=>{
@@ -198,6 +206,9 @@ test('a Remix trail through actual keyboard input: Ring Road',async({page})=>{
   await expect(page.locator('#attempt')).toHaveText('TRY 1');
 });
 
+test.describe(()=>{
+// page.route never sees the service worker's own fetches, so with a worker the aborted downloads would load
+test.use({serviceWorkers:'block'});
 test('a recording download failure uses an original without freezing gameplay',async({page})=>{
   await page.route('**/music/*.mp3',route=>route.abort());
   await page.addInitScript(()=>{
@@ -215,6 +226,7 @@ test('a recording download failure uses an original without freezing gameplay',a
   await expect.poll(()=>page.evaluate(()=>window.loopDurations.at(-1))).toBeCloseTo(25.6,1);
   await page.getByRole('button',{name:'Play Pulseway',exact:true}).click();
   await expect.poll(()=>page.locator('#run-progress').evaluate(e=>e.value)).toBeGreaterThan(0);
+});
 });
 
 // the maker's mark reads like the royashbrook.com footer: "made with ♥ by roy + ai · sponsor me",

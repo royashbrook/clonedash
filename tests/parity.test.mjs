@@ -32,6 +32,15 @@ async function withMain(check, ref = MAIN) {
 }
 const frame = (s) => [s.x, s.y, s.vy, s.mode, s.gravity, s.speed, s.wall, s.dash, s.grounded, s.status, s.time, s.touchingPortals.join(), s.usedRings.join()];
 
+test('a text decoration keeps its message and design across sharing; the pre-text reader refuses it', async () => {
+  await withMain(async (old) => {
+    const level = { name: 'Signs', length: 40, song: 9, objects: [{ ...object('text', 5), text: '★ Jump here!', lettering: 'dots' }] };
+    const code = await encodeLevel(level);
+    assert.deepEqual(await decodeLevel(code), level);
+    await assert.rejects(old.transfer.decodeLevel(code), /Invalid object/);
+  }, '153f4a923e29a2e20e769a0ee1336be33329983e');
+});
+
 test('bigger trails round-trip; the last released reader refuses them instead of shortening them', async () => {
   await withMain(async (old) => {
     const usual = { name: 'Range', length: 600, height: 40, song: 9, objects: [] };

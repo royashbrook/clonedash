@@ -5,7 +5,8 @@ Object.assign(globalThis, { innerWidth: 932, innerHeight: 430, devicePixelRatio:
 
 // A canvas context that logs commands and tracks the current transform, so a drawn image's
 // rectangle can be read back in screen pixels.
-export function canvasLog(options) {
+// `draw` is the render to log, today's unless a test passes an older copy's
+export function canvasLog(options, draw = render) {
   const log = [],
     stack = [];
   let m = [1, 0, 0, 1, 0, 0];
@@ -43,7 +44,7 @@ export function canvasLog(options) {
       };
     },
   });
-  const view = render({ width: 1864, height: 860, getContext: () => ctx }, options);
+  const view = draw({ width: 1864, height: 860, getContext: () => ctx }, options);
   return { log: JSON.parse(JSON.stringify(log)), view };
 }
 // the player is the last thing drawn inside its own save/restore

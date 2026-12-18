@@ -92,18 +92,15 @@ export function eraseAlong(level: Level, a: Point, b: Point, layer?: string) {
   return before - level.objects.length;
 }
 
-// The editor's history, strokes only: one stroke that changed something is one step, holding the
-// pieces and the selection from before and after it. A new stroke drops what could be redone. Any
-// other edit clears it (App.svelte saveDraft), and a step only applies to the pieces it left, so an
-// older stroke can never undo an edit it did not make.
+// History belongs to one open level. Include its settings and selection, not just the pieces.
 export interface Step {
-  before: Piece[];
-  after: Piece[];
+  before: Level;
+  after: Level;
   groupBefore: number[];
   groupAfter: number[];
 }
-const same = (a: Piece[], b: Piece[]) => JSON.stringify(a) === JSON.stringify(b);
-export class StrokeHistory {
+const same = (a: Level, b: Level) => JSON.stringify(a) === JSON.stringify(b);
+export class EditHistory {
   done: Step[] = [];
   undone: Step[] = [];
   limit: number;
@@ -122,7 +119,7 @@ export class StrokeHistory {
     this.undone = [];
   }
   // the step to take back (put its before back), if the pieces are still the ones it left
-  undo(current: Piece[]) {
+  undo(current: Level) {
     const step = this.done.at(-1);
     if (!step) return null;
     if (!same(current, step.after)) return this.miss();
@@ -130,7 +127,7 @@ export class StrokeHistory {
     return step;
   }
   // the step to take again (put its after back), if the pieces are still the ones undo left
-  redo(current: Piece[]) {
+  redo(current: Level) {
     const step = this.undone.at(-1);
     if (!step) return null;
     if (!same(current, step.before)) return this.miss();

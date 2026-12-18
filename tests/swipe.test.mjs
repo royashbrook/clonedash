@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { object, validateLevel, MAX_COINS } from '../src/engine.ts';
-import { cellsAlong, paintCell, eraseAlong, StrokeHistory, MAX_OBJECTS } from '../src/swipe.ts';
+import { cellsAlong, paintCell, eraseAlong, EditHistory, MAX_OBJECTS } from '../src/swipe.ts';
 
 // #106, docs/ramps-and-boosters.md rule 6: the pure parts of SWIPE.
 const level = (objects = [], extra = {}) => ({ name: 'Swipe', length: 60, objects, ...extra });
@@ -64,9 +64,9 @@ test('erasing removes what the drag passes over, on its layer only, and going ba
   assert.equal(eraseAlong(lv, [6.5, 0.5], [6.5, 0.5], 'background'), 1, 'a tap erases what is under it');
 });
 
-const pieces = (...xs) => xs.map((x) => object('block', x, 0));
+const pieces = (...xs) => level(xs.map((x) => object('block', x, 0)));
 test('one stroke that changed something is one undo step; an empty stroke is none; undo and redo restore pieces and selection', () => {
-  const h = new StrokeHistory();
+  const h = new EditHistory();
   assert.equal(h.push({ before: pieces(5), after: pieces(5), groupBefore: [], groupAfter: [] }), false);
   assert.equal(h.done.length, 0, 'no empty step');
   h.push({ before: pieces(5), after: pieces(5, 6, 7), groupBefore: [0], groupAfter: [2] });
@@ -86,7 +86,7 @@ test('one stroke that changed something is one undo step; an empty stroke is non
 });
 
 test('an edit the history did not make invalidates it; it never undoes over that edit; it keeps at most 30 strokes', () => {
-  const h = new StrokeHistory();
+  const h = new EditHistory();
   h.push({ before: pieces(5), after: pieces(5, 6), groupBefore: [], groupAfter: [] });
   // someone moved a piece after the stroke: undo refuses and forgets everything
   assert.equal(h.undo(pieces(5, 7)), null);
@@ -96,7 +96,7 @@ test('an edit the history did not make invalidates it; it never undoes over that
   h.undo(pieces(5, 6));
   assert.equal(h.redo(pieces(4)), null);
   assert.equal(h.done.length + h.undone.length, 0);
-  const many = new StrokeHistory();
+  const many = new EditHistory();
   for (let i = 0; i < 40; i++) many.push({ before: pieces(i), after: pieces(i, 100), groupBefore: [], groupAfter: [] });
   assert.equal(many.done.length, 30);
   assert.deepEqual(many.done[0].before, pieces(10), 'the oldest go first');

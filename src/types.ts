@@ -56,6 +56,7 @@ export type ObjectType =
   | "hill-black"
   | "ring"
   | "coin"
+  | "text"
   | "follow-trigger"
   | "move-trigger"
   | "color-trigger"
@@ -75,6 +76,8 @@ export type Transform =
   "left" | "right" | "up" | "down" | "cw" | "ccw" | "flipX" | "flipY";
 export interface Piece {
   type: ObjectType;
+  text?: string;
+  lettering?: "plain" | "cursive" | "dots";
   x: number;
   y: number;
   rotation: number;
@@ -97,6 +100,7 @@ export interface Piece {
   roofPass?: true; // blocks: a head hit bumps instead of crashing, like an R
   edges?: Edges; // outlined blocks only, which sides get the white line; absent means all four
   group?: number; // 1..99, what a trigger aims at; any piece but a trigger, absent means none
+  groups?: number[]; // two or more memberships, never combined with group
   target?: number; // triggers and the teleport ring: the group it works on; absent means it does nothing
   leader?: number; // advanced follow: source group, absent means the player
   axis?: "x" | "y"; // absent means both axes
@@ -122,6 +126,10 @@ export interface Level {
   arrangement?: import("./arrangement.ts").Arrangement;
   note?: string;
   color?: string;
+  // #172, drawing only, #rrggbb lowercase; absent means the original look, so old levels keep
+  // their bytes. A level with either shares as cdl6 (src/transfer.ts).
+  backgroundColor?: string;
+  groundColor?: string;
 }
 export interface GameState {
   x: number;

@@ -11,6 +11,7 @@
     MAX_SIDE,
     MAX_COLOURS,
     addSkin,
+    alphaOf,
     cellAt,
     deleteSkin,
     dropsPixels,
@@ -19,6 +20,7 @@
     hitbox,
     isBlank,
     lineCells,
+    paintOver,
     paintThumb,
     resizeCells,
     saveSkin,
@@ -27,6 +29,7 @@
     skinName,
     toCells,
     wearSkin,
+    withOpacity,
     type Skin,
     type SkinStore,
   } from "./skin.ts";
@@ -103,8 +106,33 @@
     height = $state(8),
     cells = $state.raw<string[]>([]),
     tool = $state<"pencil" | "eraser" | "fill">("pencil"),
-    colour = $state(COLOURS[0][0]),
-    dirty = $state(false);
+    colour = $state(COLOURS[0][0]), // what the pencil and fill draw: #rrggbb, #rrggbbaa or "" for empty
+    opacity = $state(100); // the opacity bar, in percent; it never touches the eraser or empty
+  type Picture = { cells: string[]; width: number; height: number; name: string };
+  const picture = (): Picture => ({ cells, width, height, name });
+  let saved = $state.raw<Picture | null>(null), history = $state.raw<Picture[]>([]), undone = $state.raw<Picture[]>([]);
+  const dirty = $derived(saved !== null && (cells !== saved.cells || name !== saved.name));
+  let renameStarted = false;
+  function remember(before: Picture) {
+    history = [...history.slice(-31), before];
+    undone = [];
+  }
+  function stepPicture(forward: boolean) {
+    endStroke();
+    const next = (forward ? undone : history).at(-1);
+    if (!next) return;
+    if (forward) {
+      history = [...history, picture()];
+      undone = undone.slice(0, -1);
+    } else {
+      undone = [...undone, picture()];
+      history = history.slice(0, -1);
+    }
+    if (width !== next.width || height !== next.height) origin = null;
+    ({ cells, width, height, name } = next);
+    changed = 0;
+    say(forward ? "Redone." : "Undone.");
+  }
   let message = $state(""),
     failed = $state(false);
   let grid = $state<HTMLCanvasElement>(),
@@ -126,6 +154,7 @@
     pointer: number;
     last: [number, number] | null;
     seen: Set<number>;
+    before: Picture;
   } | null = null;
 
   const draft = $derived.by(() => {
@@ -136,9 +165,18 @@
     }
   });
   const used = $derived(new Set(cells.filter(Boolean)));
-  // colours from the + picker: any this skin uses that is not a swatch, and the one being drawn with
+  // the opacity bar's steps: faint (10%) to solid (100%)
+  const STEPS = [10, 20, 30, 40, 50, 60, 70, 80, 90, 100];
+  const stepOf = (c: string) => Math.max(10, Math.round(alphaOf(c) / 25.5) * 10);
+  // colours from the + picker: any this skin uses that no swatch and bar step makes, and the one
+  // being drawn with, so every colour in the skin can be picked again exactly
   const FIXED = new Set(COLOURS.map(([hex]) => hex));
-  const customs = $derived([...new Set([...cells, colour].filter((c) => c && !FIXED.has(c)))]);
+  const STEPPED = new Set(COLOURS.flatMap(([hex]) => STEPS.map((p) => withOpacity(hex, p))));
+  const customs = $derived([...new Set([...cells, colour].filter((c) => c && !STEPPED.has(c)))]);
+  function pick(c: string) {
+    colour = c;
+    if (tool === "eraser") tool = "pencil";
+  }
 
   function say(text: string, bad = false) {
     message = text;
@@ -167,7 +205,10 @@
     height = skin?.height ?? 8;
     cells = skin ? toCells(skin) : [...STARTER];
     tool = "pencil";
-    dirty = false;
+    saved = picture();
+    history = [];
+    undone = [];
+    renameStarted = false;
     say("");
     view = "edit";
   }
@@ -178,7 +219,6 @@
       return;
     }
     confirm("Leave without saving?", "Your changes to this skin will be lost.", "LEAVE", () => {
-      dirty = false;
       view = "list";
       say("");
     });
@@ -208,26 +248,33 @@
     ) {
       if (was !== null && id !== was) say("Saved as a new skin (the old one was deleted in another tab).");
       editingId = id;
-      dirty = false;
+      saved = picture();
     }
   }
 
   // ---- painting ----
   function set(indices: number[], to: string) {
-    if (to && !used.has(to) && used.size >= MAX_COLOURS) {
-      say(`${MAX_COLOURS} colours is the most a skin can have. Erase one colour first.`, true);
-      return 0;
-    }
     const next = [...cells];
     let count = 0;
-    for (const i of indices)
-      if (next[i] !== to) {
-        next[i] = to;
+    for (const i of indices) {
+      const result = paintOver(to, cells[i]);
+      if (cells[i] !== result) {
+        next[i] = result;
         count++;
       }
+    }
     if (count) {
+      if (new Set(next.filter(Boolean)).size > MAX_COLOURS) {
+        if (stroke) {
+          cells = stroke.before.cells;
+          endStroke();
+          changed = 0;
+        }
+        say(`${MAX_COLOURS} colours is the most a skin can have. Erase one colour first.`, true);
+        return 0;
+      }
+      if (!stroke) remember(picture());
       cells = next;
-      dirty = true;
     }
     return count;
   }
@@ -241,10 +288,14 @@
       stroke.seen.add(i);
       fresh.push(i);
     }
-    if (fresh.length) changed += set(fresh, ink());
+    if (fresh.length) {
+      const painted = set(fresh, ink());
+      changed += painted;
+    }
   }
   function endStroke() {
     if (!stroke) return;
+    if (cells !== stroke.before.cells) remember(stroke.before);
     if (grid?.hasPointerCapture?.(stroke.pointer)) grid.releasePointerCapture(stroke.pointer);
     stroke = null;
   }
@@ -267,7 +318,8 @@
       return; // the tap that opens an area never inks it
     }
     if (tool === "fill") {
-      changed = set(fillCells(cells, width, height, at[0], at[1], colour), colour);
+      const result = paintOver(colour, cells[at[1] * width + at[0]]);
+      changed = set(fillCells(cells, width, height, at[0], at[1], result), colour);
       return;
     }
     try {
@@ -275,7 +327,7 @@
     } catch {
       /* a pointer the browser no longer tracks: the stroke still ends on its up or cancel */
     }
-    stroke = { pointer: e.pointerId, last: at, seen: new Set() };
+    stroke = { pointer: e.pointerId, last: at, seen: new Set(), before: picture() };
     changed = 0;
     paint([at]);
   }
@@ -291,6 +343,7 @@
         continue;
       }
       paint(stroke.last ? lineCells(...stroke.last, ...at) : [at]);
+      if (!stroke) return; // a seventeenth colour cancelled this entire stroke
       stroke.last = at;
     }
   }
@@ -321,11 +374,11 @@
     if (w === width && h === height) return;
     const apply = () => {
       endStroke();
+      remember(picture());
       origin = null;
       cells = resizeCells(cells, width, height, w, h);
       width = w;
       height = h;
-      dirty = true;
     };
     if (dropsPixels(cells, width, w, h))
       confirm("Make it smaller?", "Some of your drawing is outside the new size and will be cut off.", "CUT IT OFF", apply);
@@ -367,9 +420,14 @@
     ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
     for (let y = 0; y < rows; y++)
       for (let x = 0; x < cols; x++) {
-        const sx = x + (origin?.[0] ?? 0), sy = y + (origin?.[1] ?? 0);
-        ctx.fillStyle = cells[sy * width + sx] || ((sx + sy) % 2 ? "#26364a" : "#1b2939");
+        const sx = x + (origin?.[0] ?? 0), sy = y + (origin?.[1] ?? 0), c = cells[sy * width + sx];
+        // the checker under every cell shows through a see-through colour
+        ctx.fillStyle = (sx + sy) % 2 ? "#26364a" : "#1b2939";
         ctx.fillRect(x * cell, y * cell, cell, cell);
+        if (c) {
+          ctx.fillStyle = c;
+          ctx.fillRect(x * cell, y * cell, cell, cell);
+        }
       }
     if (cell >= 8) {
       ctx.strokeStyle = "#ffffff22";
@@ -545,8 +603,14 @@
         ><span class="sr">Skin name</span><input
           id="skin-name"
           maxlength={MAX_NAME}
-          bind:value={name}
-          oninput={() => (dirty = true)}
+          value={name}
+          onfocus={() => (renameStarted = false)}
+          oninput={(e) => {
+            if (name === e.currentTarget.value) return;
+            if (!renameStarted) remember(picture());
+            renameStarted = true;
+            name = e.currentTarget.value;
+          }}
           spellcheck="false"
           autocomplete="off"
         /></label
@@ -586,35 +650,33 @@
               aria-pressed={tool === id}
               onclick={() => (tool = id)}>{label}</button
             >{/each}<button id="clear-skin" onclick={clear}>CLEAR</button>
+          <button id="undo-skin" onclick={() => stepPicture(false)} disabled={!history.length}>UNDO</button>
+          <button id="redo-skin" onclick={() => stepPicture(true)} disabled={!undone.length}>REDO</button>
         </div>
         <div class="palette" role="group" aria-label="Colours">
+          <!-- a swatch shows the colour it draws: the fixed ones at the bar's opacity, a custom one
+            as it is in the skin -->
           {#each COLOURS as [hex, label]}<button
-              class="swatch"
+              class="swatch paint"
               aria-label={label}
-              aria-pressed={colour === hex && tool !== "eraser"}
-              style:background={hex}
-              onclick={() => {
-                colour = hex;
-                if (tool === "eraser") tool = "pencil";
-              }}
+              aria-pressed={colour === withOpacity(hex, opacity) && tool !== "eraser"}
+              style:--paint={withOpacity(hex, opacity)}
+              onclick={() => pick(withOpacity(hex, opacity))}
             ></button>{/each}{#each customs as hex (hex)}<button
-              class="swatch"
+              class="swatch paint"
               aria-label={`CUSTOM ${hex.toUpperCase()}`}
               aria-pressed={colour === hex && tool !== "eraser"}
-              style:background={hex}
+              style:--paint={hex}
               onclick={() => {
-                colour = hex;
-                if (tool === "eraser") tool = "pencil";
+                opacity = stepOf(hex);
+                pick(hex);
               }}
             ></button>{/each}<label class="swatch add" aria-label="ANY COLOUR"
             >＋<input
               id="custom-colour"
               type="color"
-              value={colour && !FIXED.has(colour) ? colour : (customs.at(-1) ?? "#ffffff")}
-              oninput={(e) => {
-                colour = e.currentTarget.value.toLowerCase();
-                if (tool === "eraser") tool = "pencil";
-              }}
+              value={(colour && !FIXED.has(colour.slice(0, 7)) ? colour : (customs.at(-1) ?? "#ffffff")).slice(0, 7)}
+              oninput={(e) => pick(withOpacity(e.currentTarget.value.toLowerCase(), opacity))}
             /></label
           ><button
             class="swatch empty"
@@ -623,6 +685,24 @@
             onclick={() => (colour = "")}
           ></button>
         </div>
+        <!-- how see-through the colour is; the eraser and empty have nothing to fade -->
+        <label class="opacity-row"
+          ><span class="size-label">FAINT</span><input
+            id="skin-opacity"
+            type="range"
+            min={STEPS[0]}
+            max={100}
+            step={10}
+            value={opacity}
+            aria-label="How solid your colour is"
+            aria-valuetext={`${opacity}% solid`}
+            disabled={tool === "eraser" || !colour}
+            oninput={(e) => {
+              opacity = e.currentTarget.valueAsNumber;
+              if (colour) colour = withOpacity(colour.slice(0, 7), opacity);
+            }}
+          /><span class="size-label">SOLID</span><output>{opacity}%</output></label
+        >
         <div class="size-row">
           <span class="stepper"
             ><span class="size-label">WIDE</span>
@@ -804,6 +884,34 @@
     box-shadow:
       inset 0 0 0 3px var(--surface),
       0 0 0 3px var(--accent);
+  }
+  /* the colour over a checker, so a see-through colour shows what is behind it */
+  .swatch.paint {
+    background:
+      linear-gradient(var(--paint), var(--paint)),
+      repeating-conic-gradient(#26364a 0 25%, #1b2939 0 50%) 0 0 / 14px 14px;
+  }
+  .opacity-row {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+  }
+  .opacity-row input {
+    flex: 1;
+    /* no intrinsic width, so the bar never pushes a 320px screen sideways */
+    width: 0;
+    min-width: 0;
+    min-height: 44px;
+    accent-color: var(--accent);
+  }
+  .opacity-row input:disabled {
+    opacity: 0.4;
+  }
+  .opacity-row output {
+    min-width: 3.5em;
+    text-align: right;
+    font: 800 14px var(--font-mono);
+    color: var(--ink);
   }
   .swatch.add {
     position: relative;
