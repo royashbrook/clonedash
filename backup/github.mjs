@@ -32,7 +32,7 @@ export async function boundedText(response, cap) {
 // Binding comes from operator config and authenticated server state, never a browser path.
 export function vault(binding, token, send = fetch) {
   const request = (path, options) => send('https://api.github.com' + path, {
-    ...options, redirect: 'error', headers: {Authorization: 'Bearer ' + token,
+    ...options, redirect: 'manual', headers: {Authorization: 'Bearer ' + token,
       Accept: 'application/vnd.github+json', 'User-Agent': 'cube-dash-backup',
       'Content-Type': 'application/json'},
   });
@@ -68,13 +68,12 @@ export function vault(binding, token, send = fetch) {
       branch: repo.default_branch};
   }
   return {
-    async provision(db) {
+    async provision() {
       const grant = await selected(true);
       if (!grant) return null;
-      const row = await db.prepare('select repo_id from backup_vaults where user_id=?').bind(binding.user).first();
       let repo = grant.repos[0];
-      if (row) {
-        if (!owned(repo) || repo.id !== row.repo_id)
+      if (binding.repo) {
+        if (!owned(repo) || repo.id !== binding.repo)
           throw new BackupError(403,'Your original backup repository is unavailable. No replacement was created.');
         return repo.id;
       }
@@ -91,10 +90,6 @@ export function vault(binding, token, send = fetch) {
       }
       if (!owned(repo))
         throw new BackupError(409,'Select only your private com.royashbrook.dash repository on GitHub. No save was uploaded.');
-      await db.prepare('insert or ignore into backup_vaults (user_id, repo_id) values (?, ?)')
-        .bind(binding.user,repo.id).run();
-      const saved=await db.prepare('select repo_id from backup_vaults where user_id=?').bind(binding.user).first();
-      if (saved?.repo_id !== repo.id) throw new BackupError(409,'Backup destination changed.');
       return repo.id;
     },
     async read() {

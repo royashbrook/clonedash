@@ -1,6 +1,9 @@
 import { vault, BackupError, boundedText } from './github.mjs';
 import { MAX_SAVE_TEXT } from '../src/transfer.ts';
+import { seal, unseal } from './session.mjs';
 
+const destination = '__Host-cd-destination';
+const pinLifetime = 365 * 86400;
 const prefix = '/api/backup/', session = '__Host-cd-session', flow = '__Host-cd-login';
 const age = 30 * 86400;
 const opaque = () => crypto.randomUUID().replaceAll('-', '') + crypto.randomUUID().replaceAll('-', '');
@@ -8,7 +11,7 @@ const hash = async value => btoa(String.fromCharCode(...new Uint8Array(await cry
   'SHA-256', new TextEncoder().encode(value))))).replaceAll('+','-').replaceAll('/','_').replace(/=+$/, '');
 const cookie = (name, value, seconds) => name + '=' + value + '; Secure; HttpOnly; SameSite=Lax; Path=/; Max-Age=' + seconds;
 function getCookie(req, name) {
-  return (req.headers.get('cookie') || '').split('; ').find(v => v.startsWith(name + '='))?.slice(name.length + 1);
+  return (req.headers.get('cookie') || '').split(/;\s*/).find(v => v.startsWith(name + '='))?.slice(name.length + 1);
 }
 function reply(data, status = 200) {
   return Response.json(data, {status, headers:{'Cache-Control':'private, no-store', 'Referrer-Policy':'no-referrer'}});
@@ -20,21 +23,25 @@ function redirect(url, ...cookies) {
 }
 async function exchange(env, fields) {
   const res = await fetch('https://github.com/login/oauth/access_token', {
-    method:'POST', redirect:'error', headers:{Accept:'application/json'},
+    method:'POST', redirect:'manual', headers:{Accept:'application/json'},
     body:new URLSearchParams({client_id:env.PILOT_CLIENT_ID, client_secret:env.PILOT_CLIENT_SECRET, ...fields}),
   });
+  if (!res.ok) throw new BackupError(502,'GitHub could not complete sign-in.');
   const body = JSON.parse(await boundedText(res, 16384));
-  if (!res.ok || !body.access_token || !body.refresh_token || !(body.expires_in > 60))
+  if (!body.access_token || !body.refresh_token || !Number.isSafeInteger(body.expires_in) || body.expires_in<=60)
     throw new BackupError(401, 'Please sign in again.');
   return body;
 }
-export async function account(req, env) {
+async function account(req, env, changes) {
   const url = new URL(req.url), path = url.pathname.slice(prefix.length);
   const now = Math.floor(Date.now()/1000);
-  if (!env.PILOT_CLIENT_ID || !env.PILOT_CLIENT_SECRET || !env.SESSIONS ||
-      !Number(env.PILOT_USER_ID) || !/^[a-z0-9-]+$/.test(env.PILOT_APP_SLUG ?? '') || env.PILOT_ORIGIN !== url.origin)
+  if (!env.PILOT_CLIENT_ID || !env.PILOT_CLIENT_SECRET || !/^[0-9a-f]{64}$/i.test(env.PILOT_SESSION_KEY ?? '') ||
+      !/^[1-9]\d*$/.test(env.PILOT_USER_ID) || !/^[a-z0-9-]+$/.test(env.PILOT_APP_SLUG ?? '') ||
+      url.protocol!=='https:' || env.PILOT_ORIGIN !== url.origin)
     return reply({enabled:false}, 503);
   const callback = env.PILOT_ORIGIN + prefix + 'callback';
+  const marker = getCookie(req,destination);
+  const repo = Number(marker?.split('.')[0]);
   if (req.method !== 'GET' && req.headers.get('origin') !== url.origin) return reply({},403);
   const afterGrant = path === 'installed' && req.method === 'GET';
   if ((path === 'login' && req.method === 'POST') || afterGrant) {
@@ -55,51 +62,63 @@ export async function account(req, env) {
       return redirect(url.origin+'/#backup-cancelled',cookie(flow,'',0));
     if (!url.searchParams.get('code')) return reply({error:'Missing sign-in approval.'},400);
     const token = await exchange(env,{code:url.searchParams.get('code'),redirect_uri:callback,code_verifier:verifier});
-    const who = await fetch('https://api.github.com/user',{redirect:'error',
+    const who = await fetch('https://api.github.com/user',{redirect:'manual',
       headers:{Authorization:'Bearer '+token.access_token,'User-Agent':'cube-dash-backup'}});
     const user = who.ok && (JSON.parse(await boundedText(who,32768))).id;
     if (user !== Number(env.PILOT_USER_ID))
       throw new BackupError(403,'This account is not in the private pilot.');
-    const dest = await vault({user},token.access_token).provision(env.SESSIONS);
+    // A remembered ID can only restrict a fresh GitHub grant, never grant access.
+    if (marker!==undefined && (!Number.isSafeInteger(repo) || repo<=0))
+      throw new BackupError(403,'Invalid backup destination.');
+    const dest = await vault({user,repo},token.access_token).provision();
     if (!dest) {
       if (stage === 'granted') throw new BackupError(403,'GitHub has not granted private backup access.');
       const next = opaque();
       return redirect('https://github.com/apps/'+env.PILOT_APP_SLUG+'/installations/new?state='+next,
         cookie(flow,'install.'+next,600));
     }
-    const id = opaque();
-    await env.SESSIONS.prepare('delete from github_sessions where expires <= ?').bind(now).run();
-    await env.SESSIONS.prepare('insert into github_sessions values (?, ?, ?, ?, ?, ?)').bind(
-      await hash(id),user,token.access_token,token.refresh_token,now+token.expires_in-60,now+age).run();
-    return redirect(url.origin+'/#backup-account',cookie(flow,'',0),cookie(session,id,age));
+    const next = dest+'.'+opaque();
+    const encrypted = await seal(env,next,token,now,now+age);
+    return redirect(url.origin+'/#backup-account',cookie(flow,'',0),
+      cookie(destination,next,pinLifetime),cookie(session,encrypted,age));
   }
-  const id = getCookie(req,session), key = id ? await hash(id) : '';
   if (path === 'logout' && req.method === 'POST') {
-    if (key) await env.SESSIONS.prepare('delete from github_sessions where id = ?').bind(key).run();
-    const out = reply({connected:false}); out.headers.set('Set-Cookie',cookie(session,'',0)); return out;
+    const out = reply({connected:false});
+    out.headers.append('Set-Cookie',cookie(session,'',0));
+    out.headers.append('Set-Cookie',cookie(flow,'',0));
+    if (Number.isSafeInteger(repo) && repo>0)
+      out.headers.append('Set-Cookie',cookie(destination,String(repo),pinLifetime));
+    return out;
   }
-  const row = key && await env.SESSIONS.prepare('select s.*, v.repo_id from github_sessions s join backup_vaults v on v.user_id=s.user_id where s.id=? and s.expires>? and s.user_id=?').bind(key,now,Number(env.PILOT_USER_ID)).first();
+  const row = await unseal(env,marker,getCookie(req,session),now);
+  const user = Number(env.PILOT_USER_ID);
   if (path === 'status' && req.method === 'GET') return reply({enabled:true,connected:!!row,
-    ...(row ? {binding:row.user_id+'.'+row.repo_id} : {})});
+    ...(row ? {binding:user+'.'+repo} : {})});
   if (!row) return reply({error:'Please sign in.'},401);
   if (path !== 'file' || !['GET','PUT'].includes(req.method)) return reply({},404);
+  const base = req.headers.get('x-backup-revision');
+  if (req.method==='PUT' && !base) return reply({error:'Missing device revision.'},428);
   if (row.renew <= now) {
     const token = await exchange(env,{grant_type:'refresh_token',refresh_token:row.refresh});
-    const changed = await env.SESSIONS.prepare('update github_sessions set access=?, refresh=?, renew=? where id=? and refresh=?').bind(
-      token.access_token,token.refresh_token,now+token.expires_in-60,key,row.refresh).run();
-    if (!changed.meta.changes) return reply({error:'Session changed. Reopen Account.'},409);
+    // GitHub consumes the refresh token even if the following write conflicts.
+    const encrypted = await seal(env,marker,token,now,row.expires);
+    changes.session = cookie(session,encrypted,row.expires-now);
     row.access = token.access_token;
   }
-  const store = vault({user:row.user_id, repo:row.repo_id},row.access);
+  const store = vault({user,repo},row.access);
   if (req.method === 'GET') return reply({file:await store.read()});
-  const base = req.headers.get('x-backup-revision');
-  if (!base) return reply({error:'Missing device revision.'},428);
   const code = await boundedText(req, MAX_SAVE_TEXT);
   return reply({sha:await store.write(code,base === 'new' ? null : base)});
 }
 export default {async fetch(req, env) {
   if (!new URL(req.url).pathname.startsWith(prefix)) return env.ASSETS.fetch(req);
-  try { return await account(req,env); }
+  const changes = {};
+  const response = await handle(req,env,changes);
+  if (changes.session) response.headers.append('Set-Cookie',changes.session);
+  return response;
+}};
+async function handle(req,env,changes) {
+  try { return await account(req,env,changes); }
   catch (error) {
     if (new URL(req.url).pathname === prefix+'callback' && req.headers.get('accept')?.includes('text/html')) {
       const status=error instanceof BackupError ? error.status : 502;
@@ -110,4 +129,4 @@ export default {async fetch(req, env) {
     return reply({error:error instanceof BackupError ? error.message : 'Backup unavailable. Your device save is unchanged.'},
       error instanceof BackupError ? error.status : 502);
   }
-}};
+}

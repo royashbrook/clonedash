@@ -12,7 +12,7 @@ const revision = 'a'.repeat(40);
 function github(r=repo, selection='selected') {
   let entry=null, calls=[];
   async function send(url, opts) {
-    assert.equal(opts.redirect,'error'); const {pathname:p}=new URL(url);
+    assert.equal(opts.redirect,'manual'); const {pathname:p}=new URL(url);
     if (p==='/user/installations') return Response.json({total_count:1,installations:[{
       id:8,account:{id:1},repository_selection:selection,permissions:{contents:'write'}}]});
     if (p==='/user/installations/8/repositories') return Response.json({total_count:1,repositories:[r]});
@@ -54,7 +54,7 @@ test('non-game bytes, share links and oversized streams refused',async()=>{
 });
 test('account endpoints stay off unconfigured, cross-origin writes and mismatched OAuth state fail closed',async()=>{
   const origin='https://example.test', env={PILOT_ORIGIN:origin,PILOT_CLIENT_ID:'fixture',
-    PILOT_CLIENT_SECRET:'fixture',PILOT_USER_ID:'1',PILOT_APP_SLUG:'test-backup',SESSIONS:{}};
+    PILOT_CLIENT_SECRET:'fixture',PILOT_USER_ID:'1',PILOT_APP_SLUG:'test-backup',PILOT_SESSION_KEY:'12'.repeat(32)};
   const req=(p,init)=>new Request(origin+'/api/backup/'+p,init);
   assert.equal((await worker.fetch(req('status'),{})).status,503);
   assert.equal((await worker.fetch(req('login',{method:'POST'}),env)).status,403);
