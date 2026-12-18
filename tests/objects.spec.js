@@ -17,7 +17,7 @@ test('EDIT OBJECT switches NO TOUCH, WALL PASS and ROOF PASS on the selected pie
   const cell = await grid(page);
   await cell(5, 0);
   await page.locator('#edit-object').click();
-  const sheet = page.locator('dialog');
+  const sheet = page.getByRole('dialog', { name: 'Edit object', exact: true });
   await expect(sheet).toContainText('NO TOUCH OFF');
   await sheet.getByRole('button', { name: 'NO TOUCH: TURN ON' }).click();
   await sheet.getByRole('button', { name: 'ROOF PASS: TURN ON' }).click();
@@ -63,7 +63,7 @@ test('EDIT OBJECT turns HIDDEN on; the croissant portal places from PORTALS and 
   const cell = await grid(page);
   await cell(5, 0);
   await page.locator('#edit-object').click();
-  const sheet = page.locator('dialog');
+  const sheet = page.getByRole('dialog', { name: 'Edit object', exact: true });
   await sheet.getByRole('button', { name: 'HIDDEN: TURN ON' }).click();
   await expect(sheet).toContainText('HIDDEN ON');
   await sheet.getByRole('button', { name: 'DONE' }).click();
