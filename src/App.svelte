@@ -703,6 +703,7 @@
     sheet("More", "", [
       ["HOW TO PLAY", how],
       ["ACCOUNT", () => { closeSheet(); accountOpen = true; }],
+      ["SAVE / LOAD FILE", () => moveSave()],
       ...(installVisible ? [["INSTALL", () => installer?.prompt()] as Action] : []),
       ["ABOUT, UPDATES AND YOUR SAVE", about],
     ]);

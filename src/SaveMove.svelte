@@ -190,12 +190,13 @@
   </div>
   {#if view === "send"}
     <p>
-      Your progress, settings, levels and skins, to open on another device. Anyone with this code
-      gets a copy of them, so only send it to yourself or someone you trust.
+      Save your progress, settings, levels, skins, loops and songs. Anyone with the file or code
+      gets a copy, so keep it private.
     </p>
     {#if busy}<p role="status">Preparing…</p>
     {:else if code && here}
       <p id="save-summary">{words(here)}</p>
+      <a class="download-save" href={download} download={file?.name}>DOWNLOAD FILE</a>
       {#if qr}<img
           class="save-qr"
           src={qr}
@@ -207,10 +208,9 @@
           Too big for a clear QR. Send the complete code or file instead.
         </p>{/if}
       <button id="copy-save" onclick={copy}>COPY CODE</button>
-      <a class="download-save" href={download} download={file?.name}>DOWNLOAD FILE</a>
       <details bind:open={showCode}>
         <summary>Save code</summary>
-        <label for="save-code">Open ABOUT → MOVE YOUR SAVE → LOAD on the other device</label>
+        <label for="save-code">Open MORE → SAVE / LOAD FILE → LOAD on the other device</label>
         <textarea id="save-code" readonly value={code} onclick={(e) => e.currentTarget.select()}
         ></textarea>
       </details>
@@ -250,7 +250,7 @@
         <h3>On this device now</h3>
         <p id="here-summary">{here ? words(here) : "A save that can't be read"}</p>
         <p>
-          Everything on this device (progress, settings, levels and skins) is replaced by this save.
+          This replaces your progress, settings, levels, skins, loops and songs on this device.
           Other open Cube Dash tabs reload.
         </p>
         <button id="replace-save" class="primary" onclick={confirm}>REPLACE THIS DEVICE'S SAVE</button>

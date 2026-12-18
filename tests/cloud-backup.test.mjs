@@ -58,6 +58,8 @@ test('account endpoints stay off unconfigured, cross-origin writes and mismatche
   const req=(p,init)=>new Request(origin+'/api/backup/'+p,init);
   assert.equal((await worker.fetch(req('status'),{})).status,503);
   assert.equal((await worker.fetch(req('login',{method:'POST'}),env)).status,403);
+  for(const Origin of ['null','https://other.test'])
+    assert.equal((await worker.fetch(req('login',{method:'POST',headers:{Origin}}),env)).status,403);
   assert.equal((await worker.fetch(req('callback?code=no&state=wrong'),env)).status,400);
   assert.equal((await worker.fetch(req('file'),env)).status,401);
   const login=await worker.fetch(req('login',{method:'POST',headers:{Origin:origin}}),env);

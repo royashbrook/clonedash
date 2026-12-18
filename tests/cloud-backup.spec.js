@@ -4,6 +4,23 @@ import { encodeBackup } from '../src/backup.ts';
 import { readSkins } from '../src/skin.ts';
 import { LEVELS } from '../src/levels.ts';
 
+test.describe('sign-in form',()=>{
+  test.use({viewport:{width:390,height:844},serviceWorkers:'block'});
+  test('sends the game origin to the backup worker',async({page})=>{
+    await page.route('**/api/backup/status',route=>route.fulfill({json:{enabled:true,connected:false}}));
+    await page.route('**/api/backup/login',route=>route.fulfill({body:'login received'}));
+    const home=await page.goto('/');
+    await page.locator('#more').click();
+    await page.getByRole('button',{name:'ACCOUNT',exact:true}).click();
+    const login=page.waitForRequest('**/api/backup/login');
+    await page.getByRole('button',{name:'SIGN IN WITH GITHUB'}).click();
+    const request=await login;
+    expect(request.method()).toBe('POST');
+    expect(request.headers().origin).toBe(new URL(home.url()).origin);
+    expect(home.headers()['referrer-policy']).toBe('same-origin');
+  });
+});
+
 test('declining GitHub consent lets the player return to local play without writing',async({page})=>{
   const paths=[];
   await page.route('**/api/backup/**',async route=>{
