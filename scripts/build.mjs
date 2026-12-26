@@ -43,6 +43,7 @@ await writeFile(
 const assets = [
   "/",
   ...(await files("dist"))
+    .filter((f) => f !== "dist/og.png")
     .filter((f) => !f.endsWith("/sw.js") && !f.endsWith("/_headers"))
     .map((f) => f.slice(4)),
 ];
