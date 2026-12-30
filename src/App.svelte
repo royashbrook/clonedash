@@ -702,7 +702,8 @@
     if (mode === "loops") loopMaker?.silence(); // a sheet opens over silence, as the loop list's own do
     sheet("More", "", [
       ["HOW TO PLAY", how],
-      ["ACCOUNT", () => { closeSheet(); accountOpen = true; }],
+      ...(window.self === window.top ? [["ACCOUNT", () => { closeSheet(); accountOpen = true; }] as Action] : []),
+      ["GAME SHELF FILES", () => location.replace("/transfer.html")],
       ["SAVE / LOAD FILE", () => moveSave()],
       ...(installVisible ? [["INSTALL", () => installer?.prompt()] as Action] : []),
       ["ABOUT, UPDATES AND YOUR SAVE", about],
@@ -2172,7 +2173,9 @@
     </div>
   </section>
 </main>
-<CloudAccount bind:open={accountOpen} trails={LEVELS.length} replace={replaceSave}/>
+{#if window.self === window.top}
+  <CloudAccount bind:open={accountOpen} trails={LEVELS.length} replace={replaceSave}/>
+{/if}
 <!-- the house bottom bar (kidgames STANDARD: menus only; play and the editor keep the whole screen) -->
 {#if mode === "home" || mode === "library" || mode === "loops" || (mode === "skins" && !drafting)}
   <nav id="dock" aria-label="Cube Dash">
